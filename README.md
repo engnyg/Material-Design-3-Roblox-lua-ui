@@ -1,5 +1,7 @@
 # MD3 — Roblox Luau 版 Material Design 3 UI 庫
 
+**說明網站**：[engnyg.github.io/Material-Design-3-Roblox-lua-ui](https://engnyg.github.io/Material-Design-3-Roblox-lua-ui/)（每個元件的外觀預覽、參數與程式碼；原始檔在 [`docs/index.html`](docs/index.html)）
+
 一個從零打造的 Material Design 3（M3）UI 庫，純 Luau 撰寫、不依賴任何外部套件或圖片素材。**主要給 Roblox 腳本執行器（executor）使用**：一行 `loadstring` 載入後，就能用 `CreateWindow → Tab → Section → AddToggle / AddSlider …` 的方式快速組出 M3 風格的腳本介面；底層的 36 個 M3 元件也能在 executor 裡單獨使用（見下方「單獨使用元件」）。
 
 ## Executor 快速開始
@@ -358,14 +360,14 @@ end)
 | ButtonGroup | `Components/ButtonGroup.lua` | `Buttons`、`Connected`（相連：內側小圓角、選取時變全圓）、`Selection`（`"Single"`/`"Multi"`）、`Size`、`Variant`；標準群組按下的按鈕會變寬 15%、鄰居讓位 |
 | SplitButton | `Components/SplitButton.lua` | `Text`、`Items`（選單項目）、`Variant`、`Size`；`.Activated`（主動作）、`.MenuSelected` |
 | SegmentedButton | `Components/SegmentedButton.lua` | `Segments`、`Selected`、`Multi` |
-| IconButton | `Components/IconButton.lua` | `Variant`（Standard/Filled/Tonal/Outlined）、`Toggleable`、`Selected` |
-| FAB | `Components/FAB.lua` | `Size`（Small/Standard/Large）、`Extended`、`Color` |
+| IconButton | `Components/IconButton.lua` | `Icon`（Material 名稱或圖片）、`Variant`（Standard/Filled/Tonal/Outlined）、`Toggleable`、`Selected`；Expressive：`Size`（XSmall–XLarge）、`Width`（Narrow/Default/Wide）、`Shape`（Round/Square，選取時翻轉） |
+| FAB | `Components/FAB.lua` | `Icon`（Material 名稱或圖片）、`Size`（Small/Standard/Medium/Large）、`Extended` + `Text`（Expressive 尺寸 Small/Medium/Large）、`Color` |
 | FABMenu | `Components/FABMenu.lua` | `Icon`、`Items`、`Color`（Primary/Secondary/Tertiary）；開啟時 FAB 變成圓形關閉鈕 |
 | Card | `Components/Card.lua` | `Variant`（Elevated/Filled/Outlined）、`Interactive` |
 | Switch | `Components/Switch.lua` | `Value`、`Disabled` |
 | Checkbox | `Components/Checkbox.lua` | `Value`（`true`/`false`/`"Indeterminate"`） |
 | RadioButton | `Components/RadioButton.lua` | 單顆用 `.new`，一組互斥選項用 `RadioButton.Group(options, initial, parent, theme)` |
-| Slider | `Components/Slider.lua` | `Min`、`Max`、`Step`、`Value` |
+| Slider | `Components/Slider.lua` | `Min`、`Max`、`Step`、`Value`；Expressive：`Size`（XSmall–XLarge）、`Icon`（Medium 以上）、`ValueIndicator`、`Format` |
 | TextField | `Components/TextField.lua` | `Variant`（Outlined/Filled）、`Label`、`SupportingText`、`Error` |
 | Search | `Components/Search.lua` | `Placeholder`、`LeadingIcon`、`TrailingIcons`、`Suggestions`（陣列或 `function(query)`）；`.Changed`、`.Submitted`、`.SuggestionChosen` |
 | Chip | `Components/Chip.lua` | `Variant`（Assist/Filter/Input/Suggestion）、`Removable` |
@@ -378,9 +380,9 @@ end)
 | Snackbar | `Components/Snackbar.lua` | `:Show(message, action?, duration?)` |
 | Tooltip | `Components/Tooltip.lua` | `Target`、`Text`；Rich：`Title`、`Actions`（滑鼠停留或長按顯示） |
 | Badge | `Components/Badge.lua` | `Parent`（圖標）、`Value`（`nil` 小圓點／數字，超過 `Max` 顯示 `999+`） |
-| TopAppBar | `Components/TopAppBar.lua` | `Title`、`NavigationIcon`、`Actions` |
+| TopAppBar | `Components/TopAppBar.lua` | `Title`、`Subtitle`、`NavigationIcon`、`Actions`、`Variant`（Small/CenterAligned/MediumFlexible/LargeFlexible/Search）；`:BindScroll(scrollingFrame)` 讓可伸縮標題列隨捲動收合成 64 px |
 | Toolbar | `Components/Toolbar.lua` | `Type`（Floating/Docked）、`Color`（Standard/Vibrant）、`Vertical`、`Items`（可 `Toggle`）、`FAB` |
-| NavigationBar | `Components/NavigationBar.lua` | `Destinations`、`Selected` |
+| NavigationBar | `Components/NavigationBar.lua` | `Destinations`（`Icon`/`Label`/`Badge`）、`Selected`；`Expressive = true`（64 px）、`Layout = "Horizontal"`（水平項目） |
 | NavigationRail | `Components/NavigationRail.lua` | `Items`（`Icon`/`Label`/`Badge`）、`Selected`、`Menu`（展開／收合鈕）、`FAB`、`:SetExpanded(bool)` |
 | NavigationDrawer | `Components/NavigationDrawer.lua` | `Title`、`Items`（`Label`/`Icon`/`Badge`、`{ Header = "..." }`、`{ Divider = true }`）、`Modal`；`:Open()` / `:Close()` |
 | ProgressIndicator | `Components/ProgressIndicator.lua` | `ProgressIndicator.Linear{...}` / `ProgressIndicator.Circular{...}`，支援 `Value` 或 `Indeterminate`；`Wavy = true` 為 M3 Expressive 波浪版（波會流動、主條與軌道間隔 4px、尾端停止點），可調 `Thickness`（4 / 8）、`Amplitude`、`Wavelength`、`Speed`，另有 `:SetIndeterminate(bool)` |
@@ -465,6 +467,5 @@ MD3.Icons.Search("arrow")        -- 名稱含 "arrow" 的所有圖標（排序�
 - Roblox 無法變形多邊形，`LoadingIndicator` 用兩個互轉 45° 的圓角方塊近似 M3 的形變（星形 ↔ 圓形）；`Carousel` 的 keyline 是簡化版（靠左對齊、捲到底時最後一項停在大尺寸位置），沒有官方的 snap 與末端 keyline 轉換。
 - 波浪進度條沒辦法畫真正的曲線，是用一串旋轉的膠囊形 Frame 拼成正弦波、每幀更新位置；一條 300px 的進度條約 75 個 Frame，同時大量使用時要留意效能。
 - M3 規格裡沒有色彩選擇器，`ColorPicker` 是用 M3 的配色與形狀自行組出來的（executor 視窗另有 `Section:AddColorPicker`）。
-- 尚未加入的 Expressive 細項：可伸縮 App bar（medium/large flexible、search app bar）、Slider 的五種尺寸、IconButton 的尺寸/寬度變化、Extended FAB 的三種尺寸、NavigationBar 的水平項目。
 - 陰影用堆疊 Frame 模擬柔邊效果，效果不如向量陰影細緻，但完全不需要外部貼圖資源；若想要更精緻的陰影，可以自行替換 `Elevation.Apply` 的實作改用你上傳的陰影圖。
 - `Button` / `IconButton` / `FAB` / `TopAppBar` / `NavigationBar` 的 `Icon` props 吃圖片（`rbxassetid://...`、網址或 workspace 檔案，透過 `MD3.Assets` 載入）；新元件（Menu、List、Tabs、NavigationRail…）的 `Icon` 則直接吃 Material 圖標名稱（例如 `"home"`），圖片也可以。

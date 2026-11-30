@@ -1,0 +1,1558 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MD3 for Roblox</title>
+<meta name="description" content="Material Design 3（含 M3 Expressive）Roblox executor UI 庫的說明與元件展示">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&family=Noto+Sans+TC:wght@400;500;700&family=Roboto+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,400,0..1,0&display=block" rel="stylesheet">
+<style>
+/* Color roles are set from JS (same palette algorithm as src/Util/Color.lua);
+   these are the light-mode values for the default seed, until JS runs. */
+:root {
+  --md-primary: #5536a1; --md-on-primary: #fff; --md-primary-container: #e0d6f5; --md-on-primary-container: #1d1236;
+  --md-secondary: #5d527a; --md-secondary-container: #e1dcec; --md-on-secondary-container: #1e1a28;
+  --md-tertiary: #7d4f8a; --md-tertiary-container: #ecdcef; --md-on-tertiary-container: #2a1830;
+  --md-surface: #faf9fb; --md-on-surface: #1a191c; --md-on-surface-variant: #4b4752;
+  --md-surface-container-lowest: #fff; --md-surface-container-low: #f4f3f6; --md-surface-container: #efedf1;
+  --md-surface-container-high: #eae8ec; --md-surface-container-highest: #e4e2e7;
+  --md-outline: #7c7684; --md-outline-variant: #c9c5cf; --md-inverse-surface: #313033; --md-inverse-on-surface: #f2f1f3;
+  --md-error: #b3261e; --md-on-error: #fff; --md-scrim: #000;
+  --font: "Roboto", "Noto Sans TC", system-ui, sans-serif;
+  --mono: "Roboto Mono", ui-monospace, monospace;
+  --elev-1: 0 1px 2px rgb(0 0 0 / .3), 0 1px 3px 1px rgb(0 0 0 / .15);
+  --elev-2: 0 1px 2px rgb(0 0 0 / .3), 0 2px 6px 2px rgb(0 0 0 / .15);
+  --elev-3: 0 4px 8px 3px rgb(0 0 0 / .15), 0 1px 3px rgb(0 0 0 / .3);
+  --elev-4: 0 6px 10px 4px rgb(0 0 0 / .15), 0 2px 3px rgb(0 0 0 / .3);
+  --elev-5: 0 8px 12px 6px rgb(0 0 0 / .15), 0 4px 4px rgb(0 0 0 / .3);
+  color-scheme: light;
+}
+:root[data-mode="dark"] { color-scheme: dark; }
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 80px; }
+body { margin: 0; background: var(--md-surface); color: var(--md-on-surface); font: 400 15px/1.6 var(--font); -webkit-font-smoothing: antialiased; }
+a { color: var(--md-primary); }
+code, pre { font-family: var(--mono); }
+:not(pre) > code { overflow-wrap: anywhere; }
+.ms { font-family: "Material Symbols Outlined"; font-weight: normal; font-style: normal; font-size: 24px; line-height: 1; letter-spacing: normal; text-transform: none; display: inline-block; white-space: nowrap; direction: ltr; -webkit-font-smoothing: antialiased; font-variation-settings: "FILL" 0, "wght" 400, "GRAD" 0, "opsz" 24; user-select: none; }
+.ms.fill { font-variation-settings: "FILL" 1, "wght" 400, "GRAD" 0, "opsz" 24; }
+
+/* ---------- Ripple + state layer (like src/Core/Ripple.lua & StateLayer.lua) ---------- */
+.rp { position: relative; overflow: hidden; isolation: isolate; -webkit-tap-highlight-color: transparent; }
+.rp::before { content: ""; position: absolute; inset: 0; background: currentColor; opacity: 0; transition: opacity .15s; pointer-events: none; z-index: -1; border-radius: inherit; }
+.rp:hover::before { opacity: .08; }
+.rp:active::before { opacity: .1; }
+.ripple { position: absolute; border-radius: 50%; background: currentColor; opacity: .3; transform: scale(0); animation: ripple .45s cubic-bezier(.2, 0, 0, 1) forwards; pointer-events: none; z-index: -1; }
+@keyframes ripple { 60% { opacity: .2; } to { transform: scale(1); opacity: 0; } }
+button { font-family: inherit; }
+
+/* ---------- Layout ---------- */
+.topbar { position: sticky; top: 0; z-index: 50; height: 64px; display: flex; align-items: center; gap: 12px; padding: 0 16px; background: var(--md-surface-container); border-bottom: 1px solid var(--md-outline-variant); }
+.brand { display: flex; align-items: center; gap: 10px; font: 500 20px/1 var(--font); text-decoration: none; color: var(--md-on-surface); min-width: 0; }
+.brand .logo { width: 36px; height: 36px; border-radius: 12px; background: var(--md-primary); color: var(--md-on-primary); display: grid; place-items: center; flex: none; }
+.brand small { font-size: 13px; color: var(--md-on-surface-variant); font-weight: 400; }
+.topbar .spacer { flex: 1; }
+.seed { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--md-on-surface-variant); }
+.seed input { width: 36px; height: 36px; border: none; border-radius: 50%; padding: 0; background: none; cursor: pointer; }
+.seed input::-webkit-color-swatch-wrapper { padding: 0; }
+.seed input::-webkit-color-swatch { border: 2px solid var(--md-outline-variant); border-radius: 50%; }
+.seed input::-moz-color-swatch { border: 2px solid var(--md-outline-variant); border-radius: 50%; }
+.icon-btn { width: 40px; height: 40px; border-radius: 20px; border: none; background: none; color: var(--md-on-surface-variant); display: inline-grid; place-items: center; cursor: pointer; flex: none; }
+.layout { display: grid; grid-template-columns: 256px minmax(0, 1fr); }
+nav.side { position: sticky; top: 64px; height: calc(100vh - 64px); overflow: auto; padding: 12px; border-right: 1px solid var(--md-outline-variant); }
+nav.side h4 { margin: 16px 16px 4px; font: 500 13px/20px var(--font); color: var(--md-on-surface-variant); }
+nav.side a { display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 16px; border-radius: 20px; text-decoration: none; color: var(--md-on-surface-variant); font: 500 14px/20px var(--font); }
+nav.side a.active { background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
+nav.side a .ms { font-size: 20px; }
+main { padding: 24px 32px 96px; max-width: 1120px; width: 100%; }
+.hero { padding: 32px; border-radius: 28px; background: var(--md-primary-container); color: var(--md-on-primary-container); margin-bottom: 32px; }
+.hero h1 { margin: 0 0 8px; font: 400 40px/48px var(--font); }
+.hero p { margin: 0 0 20px; max-width: 760px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.tag { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 8px; font: 500 14px/20px var(--font); background: var(--md-surface-container-lowest); color: var(--md-on-surface); }
+section.block { margin: 48px 0 0; }
+section.block > h2 { font: 400 28px/36px var(--font); margin: 0 0 8px; }
+section.block > p.lead { color: var(--md-on-surface-variant); margin: 0 0 20px; max-width: 800px; }
+h3 { font: 500 20px/28px var(--font); margin: 0; }
+.muted { color: var(--md-on-surface-variant); }
+table.props { width: 100%; border-collapse: collapse; font-size: 14px; }
+table.props th, table.props td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--md-outline-variant); vertical-align: top; }
+table.props th { font-weight: 500; color: var(--md-on-surface-variant); }
+table.props code { font-size: 13px; background: var(--md-surface-container-high); padding: 1px 6px; border-radius: 4px; white-space: nowrap; }
+.code { position: relative; margin: 12px 0 0; }
+.code pre { margin: 0; padding: 16px; padding-right: 56px; border-radius: 16px; background: var(--md-surface-container-highest); color: var(--md-on-surface); font-size: 13px; line-height: 1.55; overflow: auto; }
+.code .copy { position: absolute; top: 8px; right: 8px; }
+details.more { margin-top: 12px; }
+details.more summary { cursor: pointer; font: 500 14px/20px var(--font); color: var(--md-primary); list-style: none; display: inline-flex; align-items: center; gap: 4px; }
+details.more summary::-webkit-details-marker { display: none; }
+details.more[open] summary .ms { transform: rotate(180deg); }
+.grid-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+
+/* Component cards */
+.comp { min-width: 0; border-radius: 24px; background: var(--md-surface-container-lowest); border: 1px solid var(--md-outline-variant); padding: 20px; scroll-margin-top: 80px; }
+.comp-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
+.comp-head .file { font: 400 12px/16px var(--mono); color: var(--md-on-surface-variant); }
+.new { font: 500 11px/16px var(--font); padding: 0 8px; border-radius: 8px; background: var(--md-tertiary-container); color: var(--md-on-tertiary-container); }
+.comp > p { margin: 4px 0 12px; color: var(--md-on-surface-variant); }
+.preview { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 24px; min-height: 120px; border-radius: 16px; background: var(--md-surface-container-low); overflow: hidden; }
+.preview.col { flex-direction: column; align-items: stretch; }
+.preview.center { justify-content: center; }
+.preview.pop { overflow: visible; min-height: 340px; align-items: flex-start; }
+.preview .cap { width: 100%; font-size: 12px; color: var(--md-on-surface-variant); margin: 4px 0 -4px; }
+.stage { position: relative; width: 100%; height: 320px; border-radius: 16px; background: var(--md-surface); overflow: hidden; border: 1px solid var(--md-outline-variant); }
+
+/* ---------- Buttons ---------- */
+.btn { --h: 40px; --pad: 24px; --sq: 12px; --pr: 8px; height: var(--h); padding: 0 var(--pad); border: none; border-radius: calc(var(--h) / 2); display: inline-flex; align-items: center; justify-content: center; gap: 8px; font: 500 14px/20px var(--font); letter-spacing: .1px; cursor: pointer; transition: border-radius .2s cubic-bezier(.2, 0, 0, 1), background-color .2s, color .2s, padding .25s cubic-bezier(.3, 1.3, .5, 1); white-space: nowrap; }
+.btn .ms { font-size: 18px; }
+.btn.xs { --h: 32px; --pad: 12px; --sq: 12px; --pr: 8px; }
+.btn.s { --h: 40px; --pad: 16px; --sq: 12px; --pr: 8px; }
+.btn.m { --h: 56px; --pad: 24px; --sq: 16px; --pr: 12px; font-size: 16px; }
+.btn.m .ms { font-size: 24px; }
+.btn.l { --h: 96px; --pad: 48px; --sq: 28px; --pr: 16px; font-size: 24px; font-weight: 400; gap: 12px; }
+.btn.l .ms { font-size: 32px; }
+.btn.xl { --h: 136px; --pad: 64px; --sq: 28px; --pr: 16px; font-size: 32px; font-weight: 400; gap: 16px; }
+.btn.xl .ms { font-size: 40px; }
+.btn.square { border-radius: var(--sq); }
+.btn.sz:active { border-radius: var(--pr); }
+.btn.filled { background: var(--md-primary); color: var(--md-on-primary); }
+.btn.tonal { background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
+.btn.outlined { background: transparent; color: var(--md-primary); box-shadow: inset 0 0 0 1px var(--md-outline); }
+.btn.text { background: transparent; color: var(--md-primary); --pad: 12px; }
+.btn.elevated { background: var(--md-surface-container-low); color: var(--md-primary); box-shadow: var(--elev-1); }
+.btn[disabled] { background: color-mix(in srgb, var(--md-on-surface) 12%, transparent); color: color-mix(in srgb, var(--md-on-surface) 38%, transparent); box-shadow: none; cursor: default; }
+/* Toggle buttons: unselected / selected colors, the shape flips */
+.btn.toggle.filled { background: var(--md-surface-container); color: var(--md-on-surface-variant); }
+.btn.toggle.filled.on { background: var(--md-primary); color: var(--md-on-primary); }
+.btn.toggle.tonal.on { background: var(--md-secondary); color: var(--md-on-secondary, #fff); }
+.btn.toggle.outlined { color: var(--md-on-surface-variant); box-shadow: inset 0 0 0 1px var(--md-outline-variant); }
+.btn.toggle.outlined.on { background: var(--md-inverse-surface); color: var(--md-inverse-on-surface); box-shadow: none; }
+.btn.toggle.on { border-radius: var(--sq); }
+.btn.toggle.square.on { border-radius: calc(var(--h) / 2); }
+.btn.toggle.sz:active { border-radius: var(--pr); }
+
+/* Button groups */
+.bgroup { display: inline-flex; align-items: center; gap: 12px; }
+.bgroup.standard .btn:active { padding: 0 calc(var(--pad) * 1.6); }
+.bgroup.connected { gap: 2px; }
+.bgroup.connected .btn { border-radius: 8px; }
+.bgroup.connected .btn:first-child { border-radius: 20px 8px 8px 20px; }
+.bgroup.connected .btn:last-child { border-radius: 8px 20px 20px 8px; }
+.bgroup.connected .btn.on { border-radius: 20px; }
+.bgroup.connected .btn { background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
+.bgroup.connected .btn.on { background: var(--md-secondary); color: var(--md-on-secondary, #fff); }
+
+/* Split button */
+.split { display: inline-flex; gap: 2px; position: relative; }
+.split .lead { border-radius: 20px 4px 4px 20px; padding: 0 12px 0 16px; }
+.split .trail { border-radius: 4px 20px 20px 4px; padding: 0 13px; }
+.split .trail .ms { font-size: 22px; transition: transform .2s; }
+.split.open .trail { border-radius: 20px; }
+.split.open .trail .ms { transform: rotate(180deg); }
+
+/* Segmented */
+.seg { display: inline-flex; height: 40px; border-radius: 20px; box-shadow: inset 0 0 0 1px var(--md-outline); overflow: hidden; }
+.seg button { border: none; background: transparent; color: var(--md-on-surface); padding: 0 16px; min-width: 88px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; font: 500 14px/20px var(--font); cursor: pointer; }
+.seg button + button { box-shadow: inset 1px 0 0 var(--md-outline); }
+.seg button.on { background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
+.seg button .ms { font-size: 18px; display: none; }
+.seg button.on .ms { display: inline-block; }
+
+/* Icon buttons */
+.ibtn { --s: 40px; --h: var(--s); --w: var(--s); --i: 24px; --sq: 12px; width: var(--w); height: var(--h); border: none; border-radius: calc(var(--h) / 2); display: inline-grid; place-items: center; cursor: pointer; background: transparent; color: var(--md-on-surface-variant); transition: border-radius .2s, background-color .2s; }
+.ibtn .ms { font-size: var(--i); }
+.ibtn.filled { background: var(--md-primary); color: var(--md-on-primary); }
+.ibtn.tonal { background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
+.ibtn.outlined { box-shadow: inset 0 0 0 1px var(--md-outline); }
+.ibtn.on { color: var(--md-primary); }
+.ibtn.square { border-radius: var(--sq); }
+.ibtn:active { border-radius: 8px; }
+.ibtn.toggle.filled { background: var(--md-surface-container); color: var(--md-on-surface-variant); }
+.ibtn.toggle.filled.on { background: var(--md-primary); color: var(--md-on-primary); }
+.ibtn.toggle.outlined.on { background: var(--md-inverse-surface); color: var(--md-inverse-on-surface); box-shadow: none; }
+.ibtn.toggle.on { border-radius: var(--sq); }
+.ibtn.toggle.square.on { border-radius: calc(var(--h) / 2); }
+.ibtn.on .ms { font-variation-settings: "FILL" 1; }
+
+/* FAB */
+.fab { width: 56px; height: 56px; border-radius: 16px; border: none; background: var(--md-primary-container); color: var(--md-on-primary-container); display: inline-flex; align-items: center; justify-content: center; gap: 12px; box-shadow: var(--elev-3); cursor: pointer; font: 500 16px/24px var(--font); transition: border-radius .25s, background-color .25s; }
+.fab.small { width: 40px; height: 40px; border-radius: 12px; }
+.fab.large { width: 96px; height: 96px; border-radius: 28px; }
+.fab.large .ms { font-size: 36px; }
+.fab.medium { width: 80px; height: 80px; border-radius: 20px; }
+.fab.medium .ms { font-size: 28px; }
+.fab.ext { width: auto; padding: 0 20px 0 16px; }
+.fab.ext.medium { height: 80px; padding: 0 26px; gap: 12px; font: 400 22px/28px var(--font); }
+.fab.ext.large { width: auto; height: 96px; padding: 0 28px; gap: 16px; font: 400 24px/32px var(--font); }
+.fab.secondary { background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
+.fab.tertiary { background: var(--md-tertiary-container); color: var(--md-on-tertiary-container); }
+.fabmenu { position: absolute; right: 16px; bottom: 16px; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.fabmenu .item { height: 56px; padding: 0 24px; border-radius: 28px; border: none; background: var(--md-primary-container); color: var(--md-on-primary-container); display: inline-flex; align-items: center; gap: 8px; font: 500 16px/24px var(--font); cursor: pointer; opacity: 0; transform: translateY(8px) scale(.9); pointer-events: none; transition: opacity .2s, transform .25s cubic-bezier(.2, 0, 0, 1); }
+.fabmenu.open .item { opacity: 1; transform: none; pointer-events: auto; }
+.fabmenu.open .fab { border-radius: 28px; background: var(--md-primary); color: var(--md-on-primary); margin-top: 4px; }
+
+/* Badge */
+.bwrap { position: relative; display: inline-grid; place-items: center; width: 40px; height: 40px; color: var(--md-on-surface-variant); }
+.badge { position: absolute; background: var(--md-error); color: var(--md-on-error); border-radius: 8px; font: 500 11px/16px var(--font); }
+.badge.dot { width: 6px; height: 6px; border-radius: 3px; top: 8px; right: 8px; }
+.badge.num { min-width: 16px; height: 16px; padding: 0 4px; top: 4px; left: 20px; text-align: center; }
+
+/* Progress */
+.lin { width: 100%; height: 4px; border-radius: 2px; background: var(--md-secondary-container); position: relative; overflow: hidden; }
+.lin > i { position: absolute; inset: 0 auto 0 0; background: var(--md-primary); border-radius: 2px; }
+.lin.ind > i { width: 30%; animation: lin 1.6s cubic-bezier(.4, 0, .2, 1) infinite; }
+@keyframes lin { from { left: -30%; } to { left: 100%; } }
+svg.wave { display: block; width: 100%; overflow: visible; }
+.circ { width: 48px; height: 48px; }
+.circ.spin { animation: spin 1.4s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Loading indicator (two rounded squares, 45 deg apart, like LoadingIndicator.lua) */
+.loading { width: 48px; height: 48px; border-radius: 24px; display: grid; place-items: center; }
+.loading.contained { background: var(--md-primary-container); }
+.loading .spinner { width: 38px; height: 38px; position: relative; animation: spin 1.6s linear infinite; }
+.loading .petal { position: absolute; inset: 14.6%; background: var(--md-primary); border-radius: 18%; animation: morph .65s ease-in-out infinite alternate; }
+.loading.contained .petal { background: var(--md-on-primary-container); }
+.loading .petal + .petal { transform: rotate(45deg); }
+@keyframes morph { to { border-radius: 50%; inset: 11%; } }
+
+/* Snackbar, tooltip */
+.snackbar { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 8px 0 16px; border-radius: 4px; background: var(--md-inverse-surface); color: var(--md-inverse-on-surface); box-shadow: var(--elev-3); font-size: 14px; }
+.snackbar .btn.text { color: var(--md-primary-container); }
+.snack-host { position: absolute; left: 16px; right: 16px; bottom: 16px; transform: translateY(150%); transition: transform .3s cubic-bezier(.2, 0, 0, 1); }
+.snack-host.show { transform: none; }
+.tip-wrap { position: relative; display: inline-block; }
+.tip { position: absolute; left: 50%; bottom: calc(100% + 4px); transform: translateX(-50%); background: var(--md-inverse-surface); color: var(--md-inverse-on-surface); font-size: 12px; line-height: 16px; padding: 4px 8px; border-radius: 4px; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .15s .3s; }
+.tip-wrap:hover .tip, .tip-wrap:focus-within .tip { opacity: 1; }
+.rich { width: 280px; padding: 12px 16px 8px; border-radius: 12px; background: var(--md-surface-container); box-shadow: var(--elev-2); }
+.rich b { display: block; font: 500 14px/20px var(--font); color: var(--md-on-surface-variant); }
+.rich p { margin: 4px 0; font-size: 14px; color: var(--md-on-surface-variant); }
+
+/* Card, divider, list */
+.card { width: 200px; padding: 16px; border-radius: 12px; }
+.card.elev { background: var(--md-surface-container-low); box-shadow: var(--elev-1); }
+.card.fill { background: var(--md-surface-container-highest); }
+.card.out { background: var(--md-surface); box-shadow: inset 0 0 0 1px var(--md-outline-variant); }
+.card b { display: block; font: 500 16px/24px var(--font); }
+.card span { font-size: 14px; color: var(--md-on-surface-variant); }
+.divider { height: 1px; width: 100%; background: var(--md-outline-variant); }
+.list { width: 100%; max-width: 420px; background: var(--md-surface); border-radius: 16px; padding: 8px 0; }
+.li { display: flex; align-items: center; gap: 16px; min-height: 56px; padding: 8px 16px; border-radius: 16px; cursor: pointer; }
+.li.two { min-height: 72px; }
+.li.on { background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
+.li .t { flex: 1; min-width: 0; }
+.li .t b { display: block; font: 400 16px/24px var(--font); }
+.li .t span { display: block; font-size: 14px; line-height: 20px; color: var(--md-on-surface-variant); }
+.li.on .t span { color: inherit; }
+.li .tr { font-size: 11px; color: var(--md-on-surface-variant); }
+.li > .ms { color: var(--md-on-surface-variant); }
+.avatar { width: 40px; height: 40px; border-radius: 20px; background: var(--md-primary-container); color: var(--md-on-primary-container); display: grid; place-items: center; font: 500 16px/1 var(--font); flex: none; }
+
+/* Selection controls */
+.switch { width: 52px; height: 32px; border-radius: 16px; border: 2px solid var(--md-outline); background: var(--md-surface-container-highest); position: relative; cursor: pointer; transition: background .2s, border-color .2s; flex: none; padding: 0; }
+.switch::after { content: ""; position: absolute; top: 50%; left: 6px; width: 16px; height: 16px; border-radius: 50%; background: var(--md-outline); transform: translateY(-50%); transition: all .2s cubic-bezier(.2, 0, 0, 1); }
+.switch.on { background: var(--md-primary); border-color: var(--md-primary); }
+.switch.on::after { left: 22px; width: 24px; height: 24px; background: var(--md-on-primary); }
+.check { width: 18px; height: 18px; border-radius: 2px; border: 2px solid var(--md-on-surface-variant); display: inline-grid; place-items: center; cursor: pointer; background: none; padding: 0; color: var(--md-on-primary); }
+.check .ms { font-size: 16px; font-weight: 700; display: none; }
+.check.on { background: var(--md-primary); border-color: var(--md-primary); }
+.check.on .ms { display: block; }
+.radio { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--md-on-surface-variant); position: relative; cursor: pointer; background: none; padding: 0; }
+.radio.on { border-color: var(--md-primary); }
+.radio.on::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--md-primary); }
+.ctl { display: inline-flex; align-items: center; gap: 12px; font-size: 14px; }
+.chip { height: 32px; padding: 0 16px; border-radius: 8px; border: none; box-shadow: inset 0 0 0 1px var(--md-outline); background: transparent; color: var(--md-on-surface-variant); display: inline-flex; align-items: center; gap: 8px; font: 500 14px/20px var(--font); cursor: pointer; }
+.chip .ms { font-size: 18px; }
+.chip.on { background: var(--md-secondary-container); color: var(--md-on-secondary-container); box-shadow: none; }
+input[type=range].slider { width: 280px; accent-color: var(--md-primary); }
+.xslider { --h: 16px; position: relative; width: 100%; max-width: 360px; height: var(--hh, 44px); margin-top: 28px; display: flex; align-items: center; touch-action: none; cursor: pointer; }
+.xslider .act, .xslider .ina { height: var(--h); border-radius: calc(var(--h) / 4 + 4px); }
+.xslider .act { background: var(--md-primary); border-radius: calc(var(--h) / 2) 2px 2px calc(var(--h) / 2); }
+.xslider .ina { flex: 1; background: var(--md-secondary-container); border-radius: 2px calc(var(--h) / 2) calc(var(--h) / 2) 2px; }
+.xslider .handle { width: 4px; height: var(--hh, 44px); border-radius: 2px; background: var(--md-primary); margin: 0 6px; flex: none; }
+.tf { position: relative; width: 260px; }
+.tf input { width: 100%; height: 56px; padding: 22px 16px 6px; font: 400 16px/24px var(--font); color: var(--md-on-surface); border: none; outline: none; }
+.tf.filled input { background: var(--md-surface-container-highest); border-radius: 4px 4px 0 0; box-shadow: inset 0 -1px 0 var(--md-on-surface-variant); }
+.tf.filled input:focus { box-shadow: inset 0 -2px 0 var(--md-primary); }
+.tf.outlined input { background: transparent; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--md-outline); padding: 16px; }
+.tf.outlined input:focus { box-shadow: inset 0 0 0 2px var(--md-primary); }
+.tf label { position: absolute; left: 16px; top: 8px; font-size: 12px; color: var(--md-on-surface-variant); pointer-events: none; }
+.tf.outlined label { top: -9px; left: 12px; padding: 0 4px; background: var(--md-surface-container-low); }
+.tf small { display: block; padding: 4px 16px 0; font-size: 12px; color: var(--md-on-surface-variant); }
+
+/* Menu, dialog, sheets */
+.menu { position: absolute; min-width: 200px; padding: 4px; border-radius: 16px; background: var(--md-surface-container-low); box-shadow: var(--elev-2); z-index: 5; transform-origin: top; animation: grow .2s cubic-bezier(.2, 0, 0, 1); }
+@keyframes grow { from { transform: scaleY(.6); opacity: 0; } }
+.menu .mi { display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 12px; border-radius: 12px; font: 500 14px/20px var(--font); cursor: pointer; }
+.menu .mi .ms { font-size: 20px; color: var(--md-on-surface-variant); }
+.menu .mi .k { margin-left: auto; color: var(--md-on-surface-variant); }
+.menu .mi.sel { background: var(--md-tertiary-container); color: var(--md-on-tertiary-container); }
+.menu .mi.dis { opacity: .38; pointer-events: none; }
+.menu .sep { height: 1px; margin: 4px 0; background: var(--md-outline-variant); }
+.menu .sec { padding: 6px 12px; font: 500 14px/20px var(--font); color: var(--md-on-surface-variant); }
+.scrim { position: absolute; inset: 0; background: rgb(0 0 0 / .32); opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 6; }
+.scrim.show { opacity: 1; pointer-events: auto; }
+.dialog { position: absolute; left: 50%; top: 50%; width: min(312px, 90%); transform: translate(-50%, -50%) scale(.9); opacity: 0; pointer-events: none; padding: 24px; border-radius: 28px; background: var(--md-surface-container-high); box-shadow: var(--elev-3); z-index: 7; transition: all .25s cubic-bezier(.2, 0, 0, 1); }
+.dialog.show { opacity: 1; transform: translate(-50%, -50%); pointer-events: auto; }
+.dialog h4 { margin: 0 0 16px; font: 400 24px/32px var(--font); }
+.dialog p { margin: 0 0 24px; font-size: 14px; color: var(--md-on-surface-variant); }
+.dialog .acts { display: flex; justify-content: flex-end; gap: 8px; }
+.bsheet { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 16px 24px; border-radius: 28px 28px 0 0; background: var(--md-surface-container-low); transform: translateY(100%); transition: transform .35s cubic-bezier(.05, .7, .1, 1); z-index: 7; }
+.bsheet.show { transform: none; }
+.bsheet .handle { width: 32px; height: 4px; border-radius: 2px; margin: 16px auto 20px; background: var(--md-on-surface-variant); opacity: .4; }
+.ssheet { position: absolute; top: 0; right: 0; bottom: 0; width: 280px; max-width: 85%; padding: 0 0 16px; border-radius: 16px 0 0 16px; background: var(--md-surface-container-low); transform: translateX(105%); transition: transform .35s cubic-bezier(.05, .7, .1, 1); z-index: 7; display: flex; flex-direction: column; }
+.ssheet.show { transform: none; }
+.ssheet header { display: flex; align-items: center; height: 72px; padding: 0 12px 0 24px; font: 400 22px/28px var(--font); color: var(--md-on-surface-variant); }
+.ssheet header span { flex: 1; }
+.ssheet .body { flex: 1; padding: 0 24px; font-size: 14px; color: var(--md-on-surface-variant); }
+.ssheet footer { display: flex; gap: 8px; padding: 16px 24px 0; border-top: 1px solid var(--md-outline-variant); }
+
+/* Navigation */
+.appbar { display: flex; align-items: center; gap: 4px; height: 64px; padding: 0 4px; width: 100%; background: var(--md-surface); }
+.appbar .title { flex: 1; font: 400 22px/28px var(--font); padding: 0 12px; }
+.appbar.center .title { text-align: center; }
+.appbar.flex { position: absolute; left: 0; right: 0; top: 0; height: 136px; display: block; padding: 0; z-index: 2; transition: background-color .2s; overflow: hidden; }
+.appbar.flex.scrolled { background: var(--md-surface-container); }
+.appbar.flex .row { display: flex; align-items: center; gap: 4px; height: 64px; padding: 0 4px; }
+.appbar.flex .small-title { flex: 1; display: flex; flex-direction: column; justify-content: center; font: 400 22px/28px var(--font); padding: 0 8px; opacity: 0; }
+.appbar.flex small { font: 500 12px/16px var(--font); color: var(--md-on-surface-variant); }
+.appbar.flex .small-title b { font-weight: 400; }
+.appbar.flex .big { position: absolute; left: 16px; right: 16px; bottom: 16px; }
+.appbar.flex .big b { display: block; font: 400 28px/36px var(--font); }
+.appbar.flex .big small { font: 500 14px/20px var(--font); }
+.flex-list { position: absolute; inset: 136px 0 0 0; overflow-y: auto; }
+.appbar .pad { margin: 0 12px; color: var(--md-on-surface); }
+.xslider .ic { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--md-on-primary); pointer-events: none; }
+.xslider .stop { width: 4px; height: 4px; border-radius: 2px; background: var(--md-on-secondary-container); position: absolute; right: 4px; top: 50%; margin-top: -2px; pointer-events: none; }
+.xslider .val { position: absolute; bottom: calc(100% + 2px); transform: translateX(-50%); height: 32px; min-width: 48px; padding: 0 12px; border-radius: 16px; background: var(--md-inverse-surface); color: var(--md-inverse-on-surface); font: 500 14px/32px var(--font); text-align: center; opacity: 0; transition: opacity .15s; pointer-events: none; }
+.xslider.drag .val { opacity: 1; }
+.navbar { display: flex; width: 100%; height: 80px; background: var(--md-surface-container); }
+.navbar .it { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font: 500 12px/16px var(--font); color: var(--md-on-surface-variant); cursor: pointer; }
+.navbar .ind { width: 64px; height: 32px; border-radius: 16px; display: grid; place-items: center; transition: background .2s; position: relative; }
+.navbar .it.on { color: var(--md-on-surface); }
+.navbar .it.on .ind { background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
+.navbar .it.on .ms { font-variation-settings: "FILL" 1; }
+.navbar.xp { height: 64px; }
+.navbar.xp .ind { width: 56px; }
+.navbar.xp .it.on { color: var(--md-secondary); }
+.navbar.horiz .ind { width: auto; height: 40px; border-radius: 20px; padding: 0 16px; display: flex; gap: 4px; font: 500 12px/16px var(--font); color: var(--md-on-surface-variant); }
+.navbar.horiz .it.on .ind { color: var(--md-on-secondary-container); }
+.rail { position: absolute; left: 0; top: 0; bottom: 0; width: 96px; padding-top: 16px; background: var(--md-surface); display: flex; flex-direction: column; gap: 4px; border-right: 1px solid var(--md-outline-variant); transition: width .3s cubic-bezier(.2, 0, 0, 1); z-index: 2; }
+.rail .it { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 0; font: 500 12px/16px var(--font); color: var(--md-on-surface-variant); cursor: pointer; }
+.rail .ind { width: 56px; height: 32px; border-radius: 16px; display: grid; place-items: center; position: relative; }
+.rail .it.on { color: var(--md-secondary); }
+.rail .it.on .ind { background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
+.rail .menu-btn, .rail .fab { margin: 0 auto 8px; }
+.rail.expanded { width: 220px; }
+.rail.expanded .menu-btn, .rail.expanded .fab { margin-left: 20px; }
+.rail.expanded .fab { width: auto; padding: 0 20px 0 16px; }
+.rail .fab .lbl { display: none; }
+.rail.expanded .fab .lbl { display: inline; }
+.rail.expanded .it { flex-direction: row; padding: 0 20px; }
+.rail.expanded .ind { width: 100%; height: 56px; border-radius: 28px; justify-content: start; padding: 0 16px; gap: 8px; display: flex; align-items: center; font: 500 14px/20px var(--font); }
+.rail.expanded .it > .lbl { display: none; }
+.rail .ind .lbl { display: none; }
+.rail.expanded .ind .lbl { display: inline; }
+.drawer { width: 100%; max-width: 360px; padding: 12px; border-radius: 0 16px 16px 0; background: var(--md-surface-container-low); }
+.drawer h5 { margin: 0; padding: 18px 16px; font: 500 14px/20px var(--font); color: var(--md-on-surface-variant); }
+.drawer .it { display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 24px 0 16px; border-radius: 28px; font: 500 14px/20px var(--font); color: var(--md-on-surface-variant); cursor: pointer; }
+.drawer .it span:nth-child(2) { flex: 1; }
+.drawer .it.on { background: var(--md-secondary-container); color: var(--md-on-secondary-container); font-weight: 700; }
+.drawer .sep { height: 1px; margin: 8px 16px; background: var(--md-outline-variant); }
+.tabs { position: relative; display: flex; width: 100%; background: var(--md-surface); border-bottom: 1px solid var(--md-surface-container-highest); }
+.tabs .tab { flex: 1; height: 48px; display: flex; align-items: center; justify-content: center; gap: 8px; font: 500 14px/20px var(--font); color: var(--md-on-surface-variant); cursor: pointer; border: none; background: none; }
+.tabs.icons .tab { height: 64px; flex-direction: column; gap: 2px; }
+.tabs .tab.on { color: var(--md-primary); }
+.tabs.secondary .tab.on { color: var(--md-on-surface); }
+.tabs .bar { position: absolute; bottom: 0; height: 3px; border-radius: 3px 3px 0 0; background: var(--md-primary); transition: left .3s cubic-bezier(.3, 1.3, .5, 1), width .3s cubic-bezier(.3, 1.3, .5, 1); }
+.tabs.secondary .bar { height: 2px; border-radius: 0; }
+.search { position: relative; width: 100%; max-width: 420px; }
+.search .bar { display: flex; align-items: center; gap: 4px; height: 56px; padding: 0 4px; border-radius: 28px; background: var(--md-surface-container-high); }
+.search input { flex: 1; min-width: 0; border: none; outline: none; background: none; font: 400 16px/24px var(--font); color: var(--md-on-surface); }
+.search input::placeholder { color: var(--md-on-surface-variant); }
+.search .view { position: absolute; left: 0; right: 0; top: 58px; padding: 4px 0; border-radius: 12px; background: var(--md-surface-container-high); box-shadow: var(--elev-3); z-index: 4; }
+.search .view div { display: flex; align-items: center; gap: 16px; height: 56px; padding: 0 16px; cursor: pointer; }
+.search .view .ms { color: var(--md-on-surface-variant); }
+.toolbar { display: inline-flex; align-items: center; gap: 4px; height: 64px; padding: 8px; border-radius: 32px; background: var(--md-surface-container); box-shadow: var(--elev-3); }
+.toolbar.vibrant { background: var(--md-primary-container); color: var(--md-on-primary-container); }
+.toolbar .ibtn { --s: 48px; color: inherit; }
+.toolbar .ibtn.on { background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
+.toolbar.vibrant .ibtn.on { background: var(--md-surface-container); color: var(--md-on-surface); }
+.docked { display: flex; justify-content: space-evenly; align-items: center; height: 64px; width: 100%; background: var(--md-surface-container); }
+
+/* Pickers */
+.picker { width: 328px; max-width: 100%; border-radius: 28px; background: var(--md-surface-container-high); box-shadow: var(--elev-3); }
+.dp-head { padding: 16px 12px 12px 24px; border-bottom: 1px solid var(--md-outline-variant); }
+.dp-head small { font: 500 14px/20px var(--font); color: var(--md-on-surface-variant); }
+.dp-head div { font: 400 32px/40px var(--font); margin-top: 28px; }
+.dp-ctl { display: flex; align-items: center; padding: 8px 12px; }
+.dp-ctl span { flex: 1; font: 500 14px/20px var(--font); color: var(--md-on-surface-variant); padding-left: 12px; }
+.dp-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; padding: 0 12px 8px; }
+.dp-grid span, .dp-grid button { width: 100%; max-width: 40px; aspect-ratio: 1; justify-self: center; border-radius: 50%; display: grid; place-items: center; font-size: 14px; border: none; background: none; color: var(--md-on-surface); padding: 0; }
+.dp-grid button { cursor: pointer; }
+.dp-grid button.today { box-shadow: inset 0 0 0 1px var(--md-primary); color: var(--md-primary); }
+.dp-grid button.sel { background: var(--md-primary); color: var(--md-on-primary); box-shadow: none; }
+.picker .acts { display: flex; justify-content: flex-end; gap: 8px; padding: 4px 12px 12px; }
+.tp { padding: 24px; }
+.tp small { font: 500 12px/16px var(--font); color: var(--md-on-surface-variant); }
+.tp-time { display: flex; gap: 8px; align-items: center; justify-content: center; margin: 20px 0; }
+.tp-box { width: 96px; height: 80px; border-radius: 8px; display: grid; place-items: center; font: 400 52px/1 var(--font); background: var(--md-surface-container-highest); cursor: pointer; border: none; color: var(--md-on-surface); }
+.tp-box.on { background: var(--md-primary-container); color: var(--md-on-primary-container); }
+.tp-colon { font: 400 52px/1 var(--font); }
+.tp-period { display: flex; flex-direction: column; width: 52px; height: 80px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--md-outline); overflow: hidden; margin-left: 4px; }
+.tp-period button { flex: 1; border: none; background: none; color: var(--md-on-surface-variant); font: 500 14px/1 var(--font); cursor: pointer; }
+.tp-period button + button { box-shadow: inset 0 1px 0 var(--md-outline); }
+.tp-period button.on { background: var(--md-tertiary-container); color: var(--md-on-tertiary-container); }
+.dial { position: relative; width: 256px; height: 256px; border-radius: 50%; margin: 0 auto; background: var(--md-surface-container-highest); cursor: pointer; touch-action: none; }
+.dial .n { position: absolute; width: 48px; height: 48px; margin: -24px 0 0 -24px; display: grid; place-items: center; font-size: 16px; border-radius: 50%; pointer-events: none; z-index: 2; }
+.dial .n.on { color: var(--md-on-primary); }
+.dial .hand { position: absolute; left: 50%; top: 50%; width: 2px; height: 100px; margin-left: -1px; background: var(--md-primary); transform-origin: 50% 0; }
+.dial .knob { position: absolute; width: 48px; height: 48px; margin: -24px 0 0 -24px; border-radius: 50%; background: var(--md-primary); z-index: 1; }
+.dial .center { position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px; border-radius: 50%; background: var(--md-primary); }
+.cp { width: 300px; max-width: 100%; }
+.cp-area { display: flex; gap: 12px; height: 160px; }
+.cp-sv { position: relative; flex: 1; border-radius: 12px; background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent), var(--hue, red); cursor: crosshair; touch-action: none; }
+.cp-hue { position: relative; width: 16px; border-radius: 8px; background: linear-gradient(to bottom, red, #ff0, lime, cyan, blue, #f0f, red); cursor: pointer; touch-action: none; }
+.cp-sv i { position: absolute; width: 16px; height: 16px; margin: -8px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / .3); pointer-events: none; }
+.cp-hue i { position: absolute; left: -3px; right: -3px; height: 6px; margin-top: -3px; border-radius: 3px; background: #fff; box-shadow: 0 0 0 1px var(--md-outline); pointer-events: none; }
+.cp-info { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.cp-info .sw { width: 40px; height: 40px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--md-outline-variant); }
+.cp-info code { flex: 1; height: 40px; display: flex; align-items: center; padding: 0 12px; border-radius: 4px; background: var(--md-surface-container-highest); box-shadow: inset 0 0 0 1px var(--md-outline); font-size: 15px; }
+.carousel { position: relative; width: 100%; min-width: 0; contain: inline-size; height: 180px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.carousel::-webkit-scrollbar { display: none; }
+.carousel .track { position: relative; height: 100%; }
+.carousel .ci { position: absolute; top: 0; height: 100%; border-radius: 28px; overflow: hidden; display: flex; align-items: flex-end; padding: 12px 16px; font: 500 16px/24px var(--font); color: #fff; }
+
+/* Window mock (the executor window) */
+.window { width: 100%; max-width: 760px; height: 420px; border-radius: 16px; background: var(--md-surface); box-shadow: var(--elev-3); border: 1px solid var(--md-outline-variant); display: grid; grid-template-rows: 64px 1fr; overflow: hidden; }
+.window .wbar { display: flex; align-items: center; gap: 12px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--md-outline-variant); }
+.window .wbar .ttl { flex: 1; }
+.window .wbar .ttl b { display: block; font: 500 16px/22px var(--font); }
+.window .wbar .ttl span { font-size: 12px; color: var(--md-on-surface-variant); }
+.window .wbody { display: grid; grid-template-columns: 180px 1fr; min-height: 0; }
+.window .wtabs { padding: 8px; border-right: 1px solid var(--md-outline-variant); }
+.window .wtabs div { display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 16px; border-radius: 22px; font: 500 14px/20px var(--font); color: var(--md-on-surface-variant); cursor: pointer; }
+.window .wtabs div.on { background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
+.window .wtabs .ms { font-size: 20px; }
+.window .wcontent { padding: 12px 16px; overflow: auto; }
+.window .wsec { font: 500 14px/20px var(--font); color: var(--md-primary); margin: 8px 4px; }
+.window .row { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 10px 12px 10px 16px; margin-bottom: 8px; border-radius: 12px; background: var(--md-surface-container-high); }
+.window .row .t { flex: 1; min-width: 0; }
+.window .row .t b { display: block; font: 400 16px/22px var(--font); }
+.window .row .t span { font-size: 13px; color: var(--md-on-surface-variant); }
+.window .row .field { min-width: 96px; height: 32px; padding: 0 10px; border-radius: 8px; background: var(--md-surface-container-highest); box-shadow: inset 0 0 0 1px var(--md-outline-variant); display: flex; align-items: center; gap: 4px; font-size: 13px; }
+.window .row .sw { width: 44px; height: 28px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--md-outline); }
+
+/* Tokens */
+.swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; }
+.swatch { border-radius: 12px; padding: 12px; min-height: 72px; display: flex; flex-direction: column; justify-content: space-between; font-size: 13px; }
+.swatch code { font-size: 12px; opacity: .85; }
+.type-row { display: flex; align-items: baseline; gap: 16px; padding: 8px 0; border-bottom: 1px solid var(--md-outline-variant); overflow: hidden; }
+.type-row code { width: 170px; flex: none; font-size: 12px; color: var(--md-on-surface-variant); }
+.type-row span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shapes { display: flex; flex-wrap: wrap; gap: 16px; }
+.shape { width: 96px; text-align: center; font-size: 12px; color: var(--md-on-surface-variant); }
+.shape div { width: 96px; height: 96px; background: var(--md-primary-container); margin-bottom: 6px; }
+.springs { display: grid; gap: 8px; }
+.spring { display: flex; align-items: center; gap: 12px; }
+.spring code { width: 130px; font-size: 12px; flex: none; }
+.spring .lane { position: relative; flex: 1; height: 32px; border-radius: 16px; background: var(--md-surface-container-high); }
+.spring .lane i { position: absolute; top: 4px; left: 4px; width: 24px; height: 24px; border-radius: 12px; background: var(--md-primary); }
+.elevs { display: flex; flex-wrap: wrap; gap: 20px; }
+.elevs div { width: 112px; height: 80px; border-radius: 12px; background: var(--md-surface-container-low); display: grid; place-items: center; font-size: 13px; }
+
+@media (max-width: 1000px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  nav.side { position: fixed; left: 0; top: 64px; z-index: 40; width: 280px; background: var(--md-surface-container-low); transform: translateX(-100%); transition: transform .3s cubic-bezier(.2, 0, 0, 1); box-shadow: var(--elev-2); }
+  body.nav-open nav.side { transform: none; }
+  main { padding: 16px 16px 96px; }
+  .hero { padding: 24px; }
+  .hero h1 { font-size: 30px; line-height: 38px; }
+  .seed span { display: none; }
+  .brand small { display: none; }
+  .window .wbody { grid-template-columns: 56px 1fr; }
+  .window .wtabs div { padding: 0; justify-content: center; }
+  .window .wtabs div span:last-child { display: none; }
+}
+@media (min-width: 1001px) { #menuToggle { display: none; } }
+@media (max-width: 600px) {
+  table.props code { white-space: normal; }
+  table.props th, table.props td { padding: 8px 6px; }
+  .comp { padding: 14px; }
+  .preview { padding: 16px; }
+  .tp { padding: 16px; }
+  .dial { transform: scale(.82); transform-origin: top center; margin-bottom: -46px; }
+  .tp-box { width: 80px; height: 72px; font-size: 44px; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <button class="icon-btn rp" id="menuToggle" aria-label="開啟目錄"><span class="ms">menu</span></button>
+  <a class="brand" href="#top"><span class="logo"><span class="ms">widgets</span></span><span>MD3 for Roblox <small>Material Design 3 · executor UI</small></span></a>
+  <span class="spacer"></span>
+  <label class="seed" title="主題色（和函式庫用同一套配色演算法）"><span>主題色</span><input type="color" id="seed" value="#6750a4"></label>
+  <button class="icon-btn rp" id="modeToggle" aria-label="切換深淺色"><span class="ms">dark_mode</span></button>
+  <a class="icon-btn rp" href="https://github.com/engnyg/Material-Design-3-Roblox-lua-ui" aria-label="GitHub" title="GitHub"><span class="ms">code</span></a>
+</header>
+<div class="layout">
+  <nav class="side" id="side"></nav>
+  <main id="top">
+    <div class="hero">
+      <h1>Material Design 3 for Roblox</h1>
+      <p>純 Luau 撰寫、給 Roblox 腳本執行器（executor）用的 M3 UI 庫：一行 <code>loadstring</code> 載入，用 <code>CreateWindow → AddTab → AddSection → AddToggle…</code> 組出腳本介面；底層 36 個 M3 元件（含 M3 Expressive）也能單獨使用。數值取自官方 material-web / material-components-android 的 token。</p>
+      <div class="chips">
+        <span class="tag"><span class="ms">bolt</span>一行載入</span>
+        <span class="tag"><span class="ms">palette</span>單一種子色生成整套配色</span>
+        <span class="tag"><span class="ms">category</span>36 個元件</span>
+        <span class="tag"><span class="ms">emoji_objects</span>約 4,300 個 Material 圖標</span>
+        <span class="tag"><span class="ms">save</span>設定檔存讀</span>
+        <span class="tag"><span class="ms">smartphone</span>手機自動縮放</span>
+      </div>
+    </div>
+
+    <section class="block" id="start">
+      <h2>快速開始</h2>
+      <p class="lead">貼進 executor 執行。右上角的主題色和深淺色切換，會用和函式庫一樣的演算法重新配色整個網頁。</p>
+      <div class="code"><pre><code>local MD3 = loadstring(game:HttpGet(
+    "https://raw.githubusercontent.com/engnyg/Material-Design-3-Roblox-lua-ui/main/dist/MaterialDesign3.luau"
+))()
+
+local Window = MD3:CreateWindow({
+    Title = "My Hub",
+    Subtitle = "v1.0",
+    Icon = "widgets",                       -- Material 圖標名稱，或圖片網址 / rbxassetid
+    Mode = "Dark",                          -- "Light" | "Dark"
+    ThemeColor = Color3.fromHex("#6750A4"), -- 整套配色由它生成
+    ToggleKey = Enum.KeyCode.RightShift,    -- 顯示 / 隱藏
+    ConfigFolder = "MyHub",                 -- 設定檔資料夾
+})
+
+local Main = Window:AddTab({ Title = "Main", Icon = "home" })
+local Combat = Main:AddSection("Combat")
+
+Combat:AddToggle({
+    Title = "Auto farm",
+    Description = "自動打怪",
+    Flag = "AutoFarm",                      -- 有 Flag 的元件會存進設定檔
+    Callback = function(on) print("AutoFarm:", on) end,
+})
+
+Window:AddSettingsTab()      -- 內建設定頁：主題、圖標樣式、切換鍵、設定檔
+Window:LoadAutoloadConfig()  -- 放在最後</code></pre></div>
+      <p class="muted" style="margin-top:16px">範例腳本（都可以直接 <code>loadstring</code> 執行）：</p>
+      <div class="code"><pre><code>-- 視窗 API 的完整示範（每種元件、對話框、通知、設定頁）
+loadstring(game:HttpGet("https://raw.githubusercontent.com/engnyg/Material-Design-3-Roblox-lua-ui/main/examples/executor.lua"))()
+
+-- 獨立元件展示（本頁的每個元件；出錯的區塊會列在「結果」分頁）
+loadstring(game:HttpGet("https://raw.githubusercontent.com/engnyg/Material-Design-3-Roblox-lua-ui/main/examples/components.lua"))()</code></pre></div>
+    </section>
+
+    <section class="block" id="window">
+      <h2>視窗 API</h2>
+      <p class="lead">給腳本 hub 用的整套視窗：可拖曳、可縮放、手機自動等比縮小，左側分頁、右側可捲動內容。下面是外觀示意（可以點分頁和開關）。</p>
+      <div class="window" id="windowMock">
+        <div class="wbar"><span class="ms" style="color:var(--md-primary)">widgets</span><div class="ttl"><b>My Hub</b><span>v1.0</span></div><button class="icon-btn rp"><span class="ms">search</span></button><button class="icon-btn rp"><span class="ms">remove</span></button><button class="icon-btn rp"><span class="ms">close</span></button></div>
+        <div class="wbody">
+          <div class="wtabs" id="wtabs"><div class="on rp"><span class="ms">home</span><span>Main</span></div><div class="rp"><span class="ms">person</span><span>Player</span></div><div class="rp"><span class="ms">visibility</span><span>Visuals</span></div><div class="rp"><span class="ms">settings</span><span>Settings</span></div></div>
+          <div class="wcontent">
+            <div class="wsec">Combat</div>
+            <div class="row rp"><div class="t"><b>Auto farm</b><span>自動打怪</span></div><button class="switch on" data-toggle></button></div>
+            <div class="row rp"><div class="t"><b>Kill aura</b><span>攻擊範圍內的敵人</span></div><button class="switch" data-toggle></button></div>
+            <div class="row"><div class="t"><b>WalkSpeed</b><input type="range" class="slider" min="16" max="200" value="64" style="width:100%"></div><div class="field">64</div></div>
+            <div class="row rp"><div class="t"><b>Target</b><span>下拉選單</span></div><div class="field">Nearest <span class="ms" style="font-size:18px">expand_more</span></div></div>
+            <div class="row rp"><div class="t"><b>Fly</b><span>快捷鍵</span></div><div class="field">F</div></div>
+            <div class="row rp"><div class="t"><b>ESP color</b><span>點標題列展開取色器</span></div><div class="sw" style="background:#ff5050"></div></div>
+          </div>
+        </div>
+      </div>
+      <h3 style="margin-top:28px">元件（Tab 與 Section 都能呼叫）</h3>
+      <table class="props" style="margin-top:8px"><thead><tr><th>方法</th><th>主要參數</th><th>值</th></tr></thead><tbody>
+        <tr><td><code>AddButton</code></td><td><code>Title</code> <code>Description</code> <code>Icon</code> <code>Callback</code></td><td>—（<code>:Fire()</code> 手動觸發）</td></tr>
+        <tr><td><code>AddToggle</code></td><td><code>Default</code> <code>Flag</code> <code>Callback</code></td><td><code>boolean</code></td></tr>
+        <tr><td><code>AddSlider</code></td><td><code>Min</code> <code>Max</code> <code>Step</code> <code>Default</code> <code>Suffix</code></td><td><code>number</code>（右側數值可直接輸入）</td></tr>
+        <tr><td><code>AddInput</code></td><td><code>Placeholder</code> <code>Default</code> <code>Numeric</code> <code>Finished</code></td><td><code>string</code></td></tr>
+        <tr><td><code>AddDropdown</code></td><td><code>Options</code> <code>Default</code> <code>Multi</code> <code>Searchable</code></td><td><code>string</code> / <code>{string}</code></td></tr>
+        <tr><td><code>AddKeybind</code></td><td><code>Default</code> <code>Mode</code>（Press / Toggle / Hold）<code>Callback</code> <code>Notify</code></td><td><code>Enum.KeyCode</code></td></tr>
+        <tr><td><code>AddColorPicker</code></td><td><code>Default</code> <code>Transparency</code> <code>Callback</code></td><td><code>Color3</code>（有透明度時 <code>(color, transparency)</code>）</td></tr>
+        <tr><td><code>AddLabel</code> / <code>AddParagraph</code> / <code>AddDivider</code></td><td>文字、<code>Title</code> <code>Content</code></td><td><code>:Set(...)</code></td></tr>
+      </tbody></table>
+      <p class="muted">共通方法：<code>:Set(value, silent?)</code>、<code>:Get()</code>、<code>:OnChanged(fn)</code>、<code>:SetTitle()</code>、<code>:SetDescription()</code>、<code>:SetVisible()</code>、<code>:Destroy()</code>；有 <code>Flag</code> 的從 <code>Window.Flags[flag]</code> 取得。視窗功能（設定檔、通知、HUD、背景、主題編輯器…）的完整說明見 <a href="https://github.com/engnyg/Material-Design-3-Roblox-lua-ui#readme">README</a>。</p>
+    </section>
+
+    <section class="block" id="components">
+      <h2>元件</h2>
+      <p class="lead">不用視窗時，自己建 ScreenGui 就能擺任何元件。每個元件都是 <code>MD3.名稱.new({...})</code>，<code>.Instance</code> 是底層的 GuiObject，互動有事件訊號（<code>.Activated</code>、<code>.Changed</code>…），<code>:Destroy()</code> 清掉一切。預覽是用 HTML 照同一套 token 畫的示意，實際外觀以 Roblox 為準。</p>
+      <div class="code"><pre><code>local MD3 = loadstring(game:HttpGet(
+    "https://raw.githubusercontent.com/engnyg/Material-Design-3-Roblox-lua-ui/main/dist/MaterialDesign3.luau"
+))()
+MD3.IconImages.Load()                 -- Material 圖標圖片（CreateWindow 會自動做）
+
+local gui = Instance.new("ScreenGui")
+gui.IgnoreGuiInset = true
+MD3.Env.ProtectGui(gui)
+gui.Parent = MD3.Env.GetGuiParent()   -- gethui() > CoreGui > PlayerGui
+
+MD3.Theme.Default():SetMode("Dark")   -- 全部元件共用的主題，改了會即時重新上色</code></pre></div>
+      <div id="compList"></div>
+    </section>
+
+    <section class="block" id="tokens">
+      <h2>設計 token</h2>
+      <p class="lead">元件都從這些 token 取值，數值來自 material-web 的 <code>tokens/versions/latest</code>。顏色會跟著右上角的主題色變。</p>
+      <h3 id="tok-color">色彩角色 <span class="muted" style="font:400 14px var(--font)">MD3.Theme.Default().Colors</span></h3>
+      <div class="swatches" id="swatches" style="margin-top:12px"></div>
+      <h3 id="tok-type" style="margin-top:32px">字級 <span class="muted" style="font:400 14px var(--font)">MD3.Typography.Apply(label, "TitleLarge", emphasized?)</span></h3>
+      <div id="typeScale" style="margin-top:8px"></div>
+      <h3 id="tok-shape" style="margin-top:32px">圓角 <span class="muted" style="font:400 14px var(--font)">MD3.Shape.*</span></h3>
+      <div class="shapes" id="shapes" style="margin-top:12px"></div>
+      <h3 id="tok-motion" style="margin-top:32px">動效 <span class="muted" style="font:400 14px var(--font)">MD3.Motion.Animate(obj, goals, MD3.Motion.Spring.FastSpatial)</span></h3>
+      <p class="muted">M3 Expressive 用彈簧取代曲線。點一下按鈕，用和 <code>Motion.Animate</code> 一樣的彈簧物理跑一次：</p>
+      <div class="springs" id="springs"></div>
+      <button class="btn tonal rp" id="springGo" style="margin-top:12px"><span class="ms">play_arrow</span>播放</button>
+      <h3 id="tok-elev" style="margin-top:32px">陰影 <span class="muted" style="font:400 14px var(--font)">MD3.Elevation.Apply(surface, level)</span></h3>
+      <div class="elevs" id="elevs" style="margin-top:12px"></div>
+    </section>
+
+    <section class="block" id="dev">
+      <h2>開發與測試</h2>
+      <p class="lead">修改 <code>src/</code> 後重新打包並跑冒煙測試（需要 <a href="https://github.com/luau-lang/luau/releases">Luau CLI</a>）。測試用 <code>loadstring</code> 載入打包檔，在模擬的 Roblox API 上建立並操作所有元件。</p>
+      <div class="code"><pre><code>python3 tools/bundle.py      # 產生 dist/MaterialDesign3.luau
+python3 tools/smoke/run.py   # LUAU=/path/to/luau 可指定 luau 位置</code></pre></div>
+    </section>
+  </main>
+</div>
+
+<script>
+"use strict";
+/* ================= Palette (port of src/Util/Color.lua + Core/Theme.lua) ================= */
+function rgbToHsl(r, g, b) {
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  let h = 0, s = 0; const l = (max + min) / 2;
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+    else if (max === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h /= 6;
+  }
+  return [h, s, l];
+}
+function hueToRgb(p, q, t) {
+  if (t < 0) t += 1; if (t > 1) t -= 1;
+  if (t < 1 / 6) return p + (q - p) * 6 * t;
+  if (t < 1 / 2) return q;
+  if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+  return p;
+}
+function hslToRgb(h, s, l) {
+  if (s <= 0) return [l, l, l];
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
+  return [hueToRgb(p, q, h + 1 / 3), hueToRgb(p, q, h), hueToRgb(p, q, h - 1 / 3)];
+}
+const hex = c => "#" + c.map(v => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, "0")).join("");
+function palette(hue, sat) {
+  hue = ((hue % 1) + 1) % 1; sat = Math.min(1, Math.max(0, sat));
+  return t => { const l = Math.min(100, Math.max(0, t)) / 100; const taper = 1 - Math.abs(l - 0.5) * 2 * 0.35; return hex(hslToRgb(hue, sat * taper, l)); };
+}
+function fromSeed(seedHex, satOverride, shift) {
+  const n = parseInt(seedHex.slice(1), 16);
+  const [h, s] = rgbToHsl((n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255);
+  return palette(h + (shift || 0), satOverride ?? Math.max(s, 0.16));
+}
+function scheme(seedHex, dark) {
+  const P = fromSeed(seedHex, 0.55), S = fromSeed(seedHex, 0.18), T = fromSeed(seedHex, 0.30, 1 / 6);
+  const N = fromSeed(seedHex, 0.06), NV = fromSeed(seedHex, 0.10), E = palette(0, 0.62);
+  const on = (p, a, b) => dark ? p(a) : p(b);
+  const c = {
+    Primary: on(P, 80, 40), OnPrimary: on(P, 20, 100), PrimaryContainer: on(P, 30, 90), OnPrimaryContainer: on(P, 90, 10),
+    Secondary: on(S, 80, 40), OnSecondary: on(S, 20, 100), SecondaryContainer: on(S, 30, 90), OnSecondaryContainer: on(S, 90, 10),
+    Tertiary: on(T, 80, 40), OnTertiary: on(T, 20, 100), TertiaryContainer: on(T, 30, 90), OnTertiaryContainer: on(T, 90, 10),
+    Error: on(E, 80, 40), OnError: on(E, 20, 100), ErrorContainer: on(E, 30, 90), OnErrorContainer: on(E, 90, 10),
+    Background: on(N, 6, 98), OnBackground: on(N, 90, 10), Surface: on(N, 6, 98), OnSurface: on(N, 90, 10),
+    SurfaceVariant: on(NV, 30, 90), OnSurfaceVariant: on(NV, 80, 30), Outline: on(NV, 60, 50), OutlineVariant: on(NV, 30, 80),
+    Shadow: N(0), Scrim: N(0), InverseSurface: on(N, 90, 20), InverseOnSurface: on(N, 20, 95), InversePrimary: on(P, 40, 80),
+    SurfaceDim: on(N, 6, 87), SurfaceBright: on(N, 24, 98), SurfaceContainerLowest: on(N, 4, 100), SurfaceContainerLow: on(N, 10, 96),
+    SurfaceContainer: on(N, 12, 94), SurfaceContainerHigh: on(N, 17, 92), SurfaceContainerHighest: on(N, 22, 90),
+  };
+  for (const [name, p] of [["Primary", P], ["Secondary", S], ["Tertiary", T]]) {
+    c[name + "Fixed"] = p(90); c[name + "FixedDim"] = p(80); c["On" + name + "Fixed"] = p(10); c["On" + name + "FixedVariant"] = p(30);
+  }
+  c.SurfaceTint = c.Primary;
+  return c;
+}
+const kebab = s => s.replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase();
+let state = { seed: "#6750a4", dark: matchMedia("(prefers-color-scheme: dark)").matches };
+try { const saved = JSON.parse(localStorage.getItem("md3-docs-theme") || "null"); if (saved) state = { ...state, ...saved }; } catch (e) {}
+let colors = {};
+function applyTheme() {
+  colors = scheme(state.seed, state.dark);
+  const root = document.documentElement;
+  for (const [k, v] of Object.entries(colors)) root.style.setProperty("--md-" + kebab(k), v);
+  root.dataset.mode = state.dark ? "dark" : "light";
+  document.getElementById("seed").value = state.seed;
+  document.querySelector("#modeToggle .ms").textContent = state.dark ? "light_mode" : "dark_mode";
+  try { localStorage.setItem("md3-docs-theme", JSON.stringify(state)); } catch (e) {}
+  renderSwatches();
+}
+document.getElementById("seed").addEventListener("input", e => { state.seed = e.target.value; applyTheme(); });
+document.getElementById("modeToggle").addEventListener("click", () => { state.dark = !state.dark; applyTheme(); });
+document.getElementById("menuToggle").addEventListener("click", () => document.body.classList.toggle("nav-open"));
+
+/* ================= Ripple (like Ripple.lua: grows from the press point, clipped to the shape) ================= */
+document.addEventListener("pointerdown", e => {
+  const host = e.target.closest(".rp");
+  if (!host || host.disabled) return;
+  const r = host.getBoundingClientRect();
+  const x = e.clientX - r.left, y = e.clientY - r.top;
+  const d = 2 * Math.hypot(Math.max(x, r.width - x), Math.max(y, r.height - y));
+  const s = document.createElement("span");
+  s.className = "ripple";
+  s.style.cssText = `width:${d}px;height:${d}px;left:${x - d / 2}px;top:${y - d / 2}px`;
+  host.appendChild(s);
+  s.addEventListener("animationend", () => s.remove());
+});
+document.addEventListener("click", e => {
+  const t = e.target.closest("[data-toggle]");
+  if (t) t.classList.toggle("on");
+});
+
+/* ================= Helpers ================= */
+const $ = (sel, root = document) => root.querySelector(sel);
+const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const icon = (name, cls = "") => `<span class="ms ${cls}">${name}</span>`;
+function codeBlock(code) { return `<div class="code"><pre><code>${esc(code.trim())}</code></pre></div>`; }
+function addCopyButtons(root) {
+  root.querySelectorAll(".code").forEach(block => {
+    if (block.querySelector(".copy")) return;
+    const b = document.createElement("button");
+    b.className = "icon-btn rp copy"; b.title = "複製"; b.innerHTML = icon("content_copy");
+    b.addEventListener("click", async () => {
+      const text = block.querySelector("code").textContent;
+      try { await navigator.clipboard.writeText(text); } catch (e) {
+        const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove();
+      }
+      b.innerHTML = icon("check"); setTimeout(() => (b.innerHTML = icon("content_copy")), 1200);
+    });
+    block.appendChild(b);
+  });
+}
+function selectOne(container, selector, onSelect) {
+  container.querySelectorAll(selector).forEach((el, i) => el.addEventListener("click", () => {
+    container.querySelectorAll(selector).forEach(o => o.classList.toggle("on", o === el));
+    onSelect && onSelect(el, i);
+  }));
+}
+
+/* ================= Components ================= */
+// { id, name, group, file, isNew, desc, preview (html), setup(el), props [[name, desc]], code }
+const COMPONENTS = [
+  {
+    id: "button", name: "Button", group: "動作", file: "Components/Button.lua",
+    desc: "五種樣式；M3 Expressive 加上五種尺寸、圓形／方形、Toggle。按下時圓角會形變。",
+    preview: `
+      <button class="btn filled rp">Filled</button><button class="btn tonal rp">Tonal</button><button class="btn outlined rp">Outlined</button><button class="btn text rp">Text</button><button class="btn elevated rp">Elevated</button><button class="btn filled" disabled>Disabled</button>
+      <div class="cap">Size = "XSmall" / "Small" / "Medium" / "Large"（XLarge 是 136 px）</div>
+      <button class="btn filled sz xs rp">XSmall</button><button class="btn filled sz s rp">Small</button><button class="btn filled sz m rp">Medium</button><button class="btn filled sz l rp">Large</button>
+      <div class="cap">Toggle = true（點了會變形）、Shape = "Square"</div>
+      <button class="btn filled toggle sz s rp" data-toggle>${icon("favorite")}收藏</button><button class="btn tonal toggle sz s square rp" data-toggle>${icon("notifications")}通知</button><button class="btn outlined toggle sz m rp on" data-toggle>${icon("push_pin")}釘選</button>`,
+    props: [["Text / Icon", "文字與圖片（rbxassetid、網址或檔案）"], ["Variant", "Filled · Tonal · Outlined · Text · Elevated"], ["Size", "XSmall · Small · Medium · Large · XLarge（32 / 40 / 56 / 96 / 136 px）；給 UDim2 則是固定大小"], ["Shape", "Round（預設）· Square"], ["Toggle / Selected", "Toggle 按鈕；<code>.Toggled</code> 收到新狀態"], ["Disabled", "停用"]],
+    code: `
+local button = MD3.Button.new({ Text = "繼續", Variant = "Filled", Parent = gui })
+button.Activated:Connect(function() print("clicked") end)
+
+local big = MD3.Button.new({ Text = "Go", Size = "Large", Shape = "Square", Parent = gui })
+local fav = MD3.Button.new({ Text = "收藏", Toggle = true, Size = "Small", Parent = gui })
+fav.Toggled:Connect(function(on) print(on) end)`,
+  },
+  {
+    id: "buttongroup", name: "ButtonGroup", group: "動作", file: "Components/ButtonGroup.lua", isNew: true,
+    desc: "一排會互相反應的按鈕。標準群組：按下的按鈕變寬 15%，鄰居讓位；相連群組：間隔 2 px、內側小圓角，選取的那顆變成全圓。",
+    preview: `
+      <div class="bgroup standard"><button class="btn tonal rp">左</button><button class="btn tonal rp">中</button><button class="btn tonal rp">右</button></div>
+      <div class="cap">Connected = true, Selection = "Single"</div>
+      <div class="bgroup connected" id="cgroup"><button class="btn rp on">日</button><button class="btn rp">週</button><button class="btn rp">月</button><button class="btn rp">年</button></div>`,
+    setup: el => selectOne($("#cgroup", el), ".btn"),
+    props: [["Buttons", "<code>{ { Text, Icon, Variant? } }</code>"], ["Connected", "相連樣式"], ["Selection", "nil（一般按鈕）· \"Single\" · \"Multi\""], ["Selected / Required", "初始選取；Required 至少要選一個"], ["Size / Variant", "同 Button"]],
+    code: `
+local group = MD3.ButtonGroup.new({
+    Buttons = { { Text = "日" }, { Text = "週" }, { Text = "月" } },
+    Connected = true,
+    Selection = "Single",
+    Selected = 1,
+    Parent = gui,
+})
+group.Changed:Connect(function(index) print(index) end)`,
+  },
+  {
+    id: "splitbutton", name: "SplitButton", group: "動作", file: "Components/SplitButton.lua", isNew: true, previewClass: "pop",
+    desc: "主動作 + 2 px 外的下拉鈕；開啟選單時下拉鈕變成圓形、箭頭翻轉。",
+    preview: `<div class="split" id="split"><button class="btn filled lead rp">${icon("save")}儲存</button><button class="btn filled trail rp" aria-label="更多">${icon("keyboard_arrow_down")}</button></div>`,
+    setup: el => {
+      const split = $("#split", el);
+      $(".trail", split).addEventListener("click", ev => {
+        ev.stopPropagation();
+        toggleMenu(split, [["另存新檔", "save_as"], ["儲存副本", "file_copy"]], () => split.classList.remove("open"));
+        split.classList.toggle("open", !!openMenu && openMenu.parentElement === split);
+      });
+    },
+    props: [["Text / Icon", "主按鈕"], ["Items", "下拉選單的項目（同 Menu）"], ["Variant / Size", "Filled · Tonal · Outlined · Elevated；XSmall – XLarge"]],
+    code: `
+local split = MD3.SplitButton.new({
+    Text = "儲存",
+    Items = { { Text = "另存新檔" }, { Text = "儲存副本" } },
+    Parent = gui,
+})
+split.Activated:Connect(function() end)                -- 主動作
+split.MenuSelected:Connect(function(item, index) end)`,
+  },
+  {
+    id: "segmented", name: "SegmentedButton", group: "動作", file: "Components/SegmentedButton.lua", isNew: true,
+    desc: "外框膠囊裡 2–5 個分段，單選或多選；選取的分段顯示勾勾。",
+    preview: `<div class="seg" id="seg1"><button class="rp">${icon("check")}淺色</button><button class="rp on">${icon("check")}自動</button><button class="rp">${icon("check")}深色</button></div>
+      <div class="seg" id="seg2"><button class="rp" data-toggle>${icon("check")}粗體</button><button class="rp" data-toggle>${icon("check")}斜體</button><button class="rp" data-toggle>${icon("check")}底線</button></div>`,
+    setup: el => selectOne($("#seg1", el), "button"),
+    props: [["Segments", "<code>{ { Text, Icon } }</code>"], ["Selected", "索引，或多選時的索引列表"], ["Multi", "多選"]],
+    code: `
+local seg = MD3.SegmentedButton.new({
+    Segments = { { Text = "淺色" }, { Text = "自動" }, { Text = "深色" } },
+    Selected = 2,
+    Parent = gui,
+})
+seg.Changed:Connect(function(selected) end)`,
+  },
+  {
+    id: "iconbutton", name: "IconButton", group: "動作", file: "Components/IconButton.lua",
+    desc: "只有圖示的按鈕：Standard、Filled、Tonal、Outlined。M3 Expressive 加上五種尺寸、三種寬度、圓形／方形；Toggle 選取後圓形變方形、方形變圓形，按下時圓角也會形變。",
+    preview: `
+      <button class="ibtn rp" data-toggle>${icon("favorite")}</button><button class="ibtn filled rp">${icon("settings")}</button><button class="ibtn tonal rp">${icon("edit")}</button><button class="ibtn outlined rp">${icon("share")}</button>
+      <div class="cap">Size = "XSmall" / "Small" / "Medium" / "Large"（Toggleable：點了會變形）</div>
+      <button class="ibtn filled toggle rp" style="--h:32px;--w:32px;--i:20px;--sq:12px" data-toggle>${icon("favorite")}</button><button class="ibtn filled toggle rp" style="--h:40px;--w:40px;--sq:12px" data-toggle>${icon("favorite")}</button><button class="ibtn filled toggle rp on" style="--h:56px;--w:56px;--sq:16px" data-toggle>${icon("favorite")}</button><button class="ibtn filled toggle rp" style="--h:96px;--w:96px;--i:32px;--sq:28px" data-toggle>${icon("favorite")}</button>
+      <div class="cap">Width = "Narrow" / "Default" / "Wide"（Medium），Shape = "Square"</div>
+      <button class="ibtn tonal rp" style="--h:56px;--w:48px">${icon("edit")}</button><button class="ibtn tonal rp" style="--h:56px;--w:56px">${icon("edit")}</button><button class="ibtn tonal rp" style="--h:56px;--w:72px">${icon("edit")}</button><button class="ibtn outlined toggle square rp" style="--h:56px;--w:56px;--sq:16px" data-toggle>${icon("bookmark")}</button>`,
+    props: [["Icon", "Material 圖標名稱（例如 \"settings\"）或圖片"], ["Variant", "Standard · Filled · Tonal · Outlined"], ["Size", "XSmall · Small（預設）· Medium · Large · XLarge（32 / 40 / 56 / 96 / 136 px）"], ["Width", "Narrow · Default · Wide"], ["Shape", "Round（預設）· Square"], ["Toggleable / Selected", "Toggle；<code>.Toggled</code> 收到新狀態"]],
+    code: `
+local btn = MD3.IconButton.new({ Icon = "settings", Variant = "Filled", Parent = gui })
+btn.Activated:Connect(function() end)
+
+local fav = MD3.IconButton.new({
+    Icon = "favorite", Size = "Medium", Width = "Wide", Variant = "Tonal",
+    Toggleable = true, Parent = gui,
+})
+fav.Toggled:Connect(function(on) end)`,
+  },
+  {
+    id: "fab", name: "FAB", group: "動作", file: "Components/FAB.lua",
+    desc: "浮動動作按鈕：Standard（56）、Medium（80）、Large（96）。Extended FAB 帶文字，M3 Expressive 有 Small／Medium／Large 三種尺寸。",
+    preview: `<button class="fab rp">${icon("edit")}</button><button class="fab medium rp">${icon("edit")}</button><button class="fab large rp">${icon("edit")}</button>
+      <div class="cap">Extended = true, Size = "Small" / "Medium" / "Large"</div>
+      <button class="fab ext rp">${icon("edit")}撰寫</button><button class="fab ext medium secondary rp">${icon("edit")}撰寫</button><button class="fab ext large tertiary rp">${icon("edit")}撰寫</button>`,
+    props: [["Icon / Text", "Material 圖標名稱或圖片；Text 搭配 Extended"], ["Size", "Small · Standard · Medium · Large；Extended 時 Small · Medium · Large（不給則為經典 56 px）"], ["Extended", "帶文字"], ["Color", "PrimaryContainer · SecondaryContainer · TertiaryContainer · Primary · Secondary · Tertiary · Surface"]],
+    code: `
+local fab = MD3.FAB.new({ Icon = "edit", Size = "Medium", Parent = gui })
+fab.Instance.AnchorPoint = Vector2.new(1, 1)
+fab.Instance.Position = UDim2.new(1, -16, 1, -16)
+
+MD3.FAB.new({ Icon = "edit", Text = "撰寫", Extended = true, Size = "Large", Color = "TertiaryContainer", Parent = gui })`,
+  },
+  {
+    id: "fabmenu", name: "FABMenu", group: "動作", file: "Components/FABMenu.lua", isNew: true,
+    desc: "FAB 打開一小串相關動作，自己變成圓形關閉鈕。",
+    preview: `<div class="stage" style="height:280px"><div class="fabmenu" id="fabmenu"><button class="item rp">${icon("chat")}新訊息</button><button class="item rp">${icon("call")}新通話</button><button class="item rp">${icon("event")}新活動</button><button class="fab rp" id="fabmenuBtn">${icon("add")}</button></div></div>`,
+    setup: el => {
+      const menu = $("#fabmenu", el), btn = $("#fabmenuBtn", el);
+      btn.addEventListener("click", () => { menu.classList.toggle("open"); btn.firstElementChild.textContent = menu.classList.contains("open") ? "close" : "add"; });
+      menu.querySelectorAll(".item").forEach(i => i.addEventListener("click", () => btn.click()));
+    },
+    props: [["Icon", "FAB 圖示（Material 名稱或圖片）"], ["Items", "<code>{ { Text, Icon, Callback } }</code>"], ["Color", "Primary · Secondary · Tertiary"]],
+    code: `
+local fabMenu = MD3.FABMenu.new({
+    Icon = "add",
+    Items = { { Text = "新訊息", Icon = "chat" }, { Text = "新通話", Icon = "call" } },
+    Parent = gui,                     -- 預設在右下角
+})
+fabMenu.Selected:Connect(function(item, index) end)`,
+  },
+  {
+    id: "badge", name: "Badge", group: "溝通", file: "Components/Badge.lua", isNew: true,
+    desc: "圖示右上角的小紅點，或帶數字的膠囊；超過 Max 顯示 999+。",
+    preview: `<span class="bwrap">${icon("notifications")}<span class="badge dot"></span></span><span class="bwrap">${icon("mail")}<span class="badge num">3</span></span><span class="bwrap">${icon("chat")}<span class="badge num">999+</span></span>`,
+    props: [["Parent", "要貼徽章的圖示"], ["Value", "nil：小圓點；數字或文字：大徽章"], ["Max", "上限（預設 999）"]],
+    code: `
+local badge = MD3.Badge.new({ Parent = someIcon, Value = 3 })
+badge:SetValue(1200)   -- "999+"
+badge:SetValue(nil)    -- 小圓點`,
+  },
+  {
+    id: "progress", name: "ProgressIndicator", group: "溝通", file: "Components/ProgressIndicator.lua",
+    desc: "線性與環形，確定或不確定進度。Wavy = true 是 M3 Expressive 的波浪版：波會流動、與軌道間隔 4 px、尾端有停止點。",
+    preview: `<div class="cap">Wavy = true</div><svg class="wave" id="waveLin" height="10"></svg><svg class="wave" id="waveInd" height="10"></svg>
+      <svg class="circ" id="waveCirc" viewBox="0 0 48 48"></svg><svg class="circ" id="waveCircInd" viewBox="0 0 48 48"></svg>
+      <button class="btn tonal sz xs rp" id="waveRand">隨機進度</button>
+      <div class="cap">原本的樣式</div><div class="lin"><i style="width:45%"></i></div><div class="lin ind"><i></i></div>`,
+    setup: el => setupWaves(el),
+    props: [["Value / Indeterminate", "0–1，或不確定進度"], ["Wavy", "波浪版"], ["Thickness", "4（預設）或 8"], ["Amplitude / Wavelength / Speed", "波的振幅、波長、每秒幾個波長"]],
+    code: `
+local bar = MD3.ProgressIndicator.Linear({ Wavy = true, Value = 0.4, Parent = gui })
+bar:SetValue(0.8)
+MD3.ProgressIndicator.Circular({ Wavy = true, Indeterminate = true, Parent = gui })
+MD3.ProgressIndicator.Linear({ Value = 0.5, Parent = gui })   -- 原本的平面樣式`,
+  },
+  {
+    id: "loading", name: "LoadingIndicator", group: "溝通", file: "Components/LoadingIndicator.lua", isNew: true,
+    desc: "M3 Expressive 的載入指示：會一直變形的旋轉形狀，用在幾秒內的等待。",
+    preview: `<div class="loading"><div class="spinner"><i class="petal"></i><i class="petal"></i></div></div><div class="loading contained"><div class="spinner"><i class="petal"></i><i class="petal"></i></div></div>`,
+    props: [["Contained", "放在實心圓上（疊在內容上時用）"], ["Size", "預設 48"]],
+    code: `
+local spinner = MD3.LoadingIndicator.new({ Contained = true, Parent = gui })
+spinner:Stop()   -- 隱藏；:Start() 再顯示`,
+  },
+  {
+    id: "snackbar", name: "Snackbar", group: "溝通", file: "Components/Snackbar.lua",
+    desc: "畫面底部的簡短訊息，可帶一個動作。",
+    preview: `<div class="stage" style="height:140px;display:grid;place-items:center"><button class="btn tonal rp" id="snackGo">顯示 Snackbar</button><div class="snack-host" id="snack"><div class="snackbar"><span style="flex:1">已封存</span><button class="btn text rp">復原</button></div></div></div>`,
+    setup: el => $("#snackGo", el).addEventListener("click", () => { const s = $("#snack", el); s.classList.add("show"); clearTimeout(s._t); s._t = setTimeout(() => s.classList.remove("show"), 2500); }),
+    props: [[":Show(message, action?, duration?)", "action = <code>{ Text, Callback }</code>"]],
+    code: `
+local snackbar = MD3.Snackbar.new({ Parent = gui })
+snackbar:Show("已封存", { Text = "復原" })`,
+  },
+  {
+    id: "tooltip", name: "Tooltip", group: "溝通", file: "Components/Tooltip.lua", isNew: true,
+    desc: "滑鼠停留或長按時出現。Plain 是一行字；Rich 有標題、說明與動作。",
+    preview: `<span class="tip-wrap"><button class="btn outlined rp">停在我上面</button><span class="tip">儲存變更</span></span>
+      <div class="rich"><b>自動農場</b><p>會一直攻擊最近的敵人，直到你關掉為止。</p><button class="btn text rp" style="margin-left:-12px">了解</button></div>`,
+    props: [["Target", "要附加的 GuiObject"], ["Text", "內容"], ["Title / Actions", "有任一個就是 Rich"], ["Delay", "滑鼠停留多久出現（預設 0.5 秒）"]],
+    code: `
+MD3.Tooltip.new({ Target = button.Instance, Text = "儲存變更" })
+MD3.Tooltip.new({
+    Target = infoIcon,
+    Title = "自動農場",
+    Text = "會一直攻擊最近的敵人。",
+    Actions = { { Text = "了解", Callback = function() end } },
+})`,
+  },
+  {
+    id: "card", name: "Card", group: "容器", file: "Components/Card.lua",
+    desc: "內容容器：Elevated、Filled、Outlined；Interactive 時整張可點。",
+    preview: `<div class="card elev"><b>Elevated</b><span>有陰影</span></div><div class="card fill"><b>Filled</b><span>實心底色</span></div><div class="card out rp" style="cursor:pointer"><b>Outlined</b><span>可點（Interactive）</span></div>`,
+    props: [["Variant", "Elevated · Filled · Outlined"], ["Interactive", "可點擊（有狀態層與水波紋）"], ["Layout", "預設會自動垂直排列子物件"]],
+    code: `
+local card = MD3.Card.new({ Variant = "Outlined", Size = UDim2.fromOffset(300, 160), Parent = gui })
+someLabel.Parent = card.Instance`,
+  },
+  {
+    id: "carousel", name: "Carousel", group: "容器", file: "Components/Carousel.lua", isNew: true,
+    desc: "橫向捲動的圖片列。MultiBrowse：大項目後面接中、小項目，捲動時漸變大小；Hero：一大一小；Uncontained：等寬。下面可以捲動看看。",
+    preview: `<div class="carousel" id="carousel"><div class="track"></div></div>`,
+    setup: el => setupCarousel($("#carousel", el)),
+    props: [["Items", "<code>{ { Image, Label, Callback } }</code>"], ["Layout", "MultiBrowse · Hero · Uncontained"], ["Height", "項目高度"]],
+    code: `
+local carousel = MD3.Carousel.new({
+    Items = { { Image = "rbxassetid://...", Label = "海灘" }, { Image = "rbxassetid://..." } },
+    Layout = "MultiBrowse",
+    Parent = gui,
+})
+carousel.Activated:Connect(function(index, item) end)`,
+  },
+  {
+    id: "dialog", name: "Dialog", group: "容器", file: "Components/Dialog.lua",
+    desc: "重要提示，帶遮罩與動作按鈕。",
+    preview: `<div class="stage" style="height:260px;display:grid;place-items:center"><button class="btn filled rp" id="dlgGo">開啟對話框</button><div class="scrim" id="dlgScrim"></div><div class="dialog" id="dlg"><h4>要刪除這個項目嗎？</h4><p>刪除後無法復原。</p><div class="acts"><button class="btn text rp" data-close>取消</button><button class="btn filled rp" data-close>刪除</button></div></div></div>`,
+    setup: el => overlay(el, "#dlgGo", ["#dlgScrim", "#dlg"]),
+    props: [["Title / Text", "標題與內文"], ["Actions", "<code>{ { Text, Variant, OnActivated } }</code>"]],
+    code: `
+local dialog = MD3.Dialog.new({
+    Parent = gui,
+    Title = "要刪除這個項目嗎？",
+    Text = "刪除後無法復原。",
+    Actions = { { Text = "取消" }, { Text = "刪除", Variant = "Filled", OnActivated = function() end } },
+})
+dialog:Show()`,
+  },
+  {
+    id: "list", name: "List", group: "容器", file: "Components/List.lua", isNew: true,
+    desc: "一到三行的項目；左側放圖示、頭像或圖片，右側放文字、圖示或任何元件。",
+    preview: `<div class="list" id="list">
+      <div class="li two rp">${icon("wifi")}<div class="t"><b>Wi-Fi</b><span>已連線 · Home</span></div><button class="switch on" data-toggle></button></div>
+      <div class="li two rp"><span class="avatar">A</span><div class="t"><b>Alice</b><span>傳了一則訊息給你</span></div><span class="tr">12:30</span></div>
+      <div class="li rp on">${icon("notifications")}<div class="t"><b>通知</b></div>${icon("chevron_right")}</div></div>`,
+    props: [[":AddItem{...}", "<code>Headline</code> <code>Supporting</code> <code>Overline</code> <code>Leading</code> <code>Trailing</code> <code>TrailingIcon</code> <code>Callback</code>"], ["Selectable", "\"Single\" · \"Multi\""], ["Dividers", "項目間的分隔線"]],
+    code: `
+local list = MD3.List.new({ Parent = gui, Selectable = "Single" })
+list:AddItem({ Headline = "Wi-Fi", Supporting = "Home", Leading = { Icon = "wifi" }, Trailing = MD3.Switch.new({ Value = true }) })
+list:AddItem({ Headline = "Alice", Leading = { Avatar = "Alice" }, Trailing = "12:30" })`,
+  },
+  {
+    id: "sheets", name: "BottomSheet · SideSheet", group: "容器", file: "Components/BottomSheet.lua · SideSheet.lua", isNew: true,
+    desc: "從底部滑上來（往下拖把手可關閉）或從右側滑入的面板。",
+    preview: `<div class="stage"><div style="display:flex;gap:8px;padding:16px;flex-wrap:wrap"><button class="btn tonal rp" id="bsGo">Bottom sheet</button><button class="btn outlined rp" id="ssGo">Side sheet</button></div>
+      <div class="scrim" id="shScrim"></div>
+      <div class="bsheet" id="bs"><div class="handle"></div><div class="li rp" data-close>${icon("share")}<div class="t"><b>分享</b></div></div><div class="li rp" data-close>${icon("link")}<div class="t"><b>複製連結</b></div></div></div>
+      <div class="ssheet" id="ss"><header><span>篩選</span><button class="icon-btn rp" data-close>${icon("close")}</button></header><div class="body">側邊面板的內容區可以捲動。</div><footer><button class="btn filled rp" data-close>套用</button><button class="btn outlined rp" data-close>取消</button></footer></div></div>`,
+    setup: el => { overlay(el, "#bsGo", ["#shScrim", "#bs"]); overlay(el, "#ssGo", ["#shScrim", "#ss"]); },
+    props: [["BottomSheet", "<code>Modal</code> <code>DragHandle</code>；內容放 <code>.Content</code>"], ["SideSheet", "<code>Title</code> <code>Modal</code> <code>Width</code>（256–400）<code>Back</code> <code>Actions</code>"]],
+    code: `
+local sheet = MD3.BottomSheet.new({ Parent = gui })
+someList.Parent = sheet.Content
+sheet:Show()
+
+local side = MD3.SideSheet.new({ Title = "篩選", Actions = { { Text = "套用" }, { Text = "取消" } }, Parent = gui })
+side:Show()`,
+  },
+  {
+    id: "toolbar", name: "Toolbar", group: "容器", file: "Components/Toolbar.lua", isNew: true,
+    desc: "目前頁面的常用動作。Floating：浮在內容上的膠囊，可直式、可附 FAB；Docked：貼齊底部的全寬列。Vibrant 用主色容器。",
+    preview: `<div class="toolbar vibrant" id="tb1"><button class="ibtn rp" data-toggle>${icon("format_bold")}</button><button class="ibtn rp on" data-toggle>${icon("format_italic")}</button><button class="ibtn rp" data-toggle>${icon("format_underlined")}</button><button class="ibtn rp">${icon("undo")}</button></div><button class="fab tertiary rp">${icon("add")}</button>
+      <div class="toolbar"><button class="ibtn rp">${icon("zoom_in")}</button><button class="ibtn rp">${icon("zoom_out")}</button></div>
+      <div class="docked"><button class="ibtn rp">${icon("home")}</button><button class="ibtn rp">${icon("search")}</button><button class="ibtn rp">${icon("add_box")}</button><button class="ibtn rp">${icon("person")}</button></div>`,
+    props: [["Type", "Floating · Docked"], ["Color", "Standard · Vibrant"], ["Vertical", "直式（Floating）"], ["Items", "<code>{ { Icon, Text, Toggle, Selected, Callback } }</code>"], ["FAB", "<code>{ Icon, Callback }</code>"]],
+    code: `
+local bar = MD3.Toolbar.new({
+    Color = "Vibrant",
+    Items = { { Icon = "format_bold", Toggle = true }, { Icon = "undo" } },
+    FAB = { Icon = "add", Callback = function() end },
+    Parent = gui,
+})`,
+  },
+  {
+    id: "appbar", name: "TopAppBar", group: "導覽", file: "Components/TopAppBar.lua",
+    desc: "頁面頂部的標題列。M3 Expressive 的可伸縮版本（MediumFlexible／LargeFlexible）有大標題與副標題，捲動時收合成 64 px；另有置中與搜尋版本。捲動下面的清單試試看。",
+    preview: `<div class="stage" id="flexStage" style="height:300px"><div class="appbar flex" id="flexBar"><div class="row"><button class="icon-btn rp">${icon("menu")}</button><span class="title small-title"><b>收件匣</b><small>3 封未讀</small></span><button class="icon-btn rp">${icon("search")}</button><button class="icon-btn rp">${icon("more_vert")}</button></div><div class="big"><b>收件匣</b><small>3 封未讀</small></div></div><div class="flex-list" id="flexList"></div></div>
+      <div class="cap">Variant = "CenterAligned" / "Search"</div>
+      <div class="appbar center"><button class="icon-btn rp">${icon("arrow_back")}</button><span class="title">置中標題</span><button class="icon-btn rp">${icon("account_circle")}</button></div>
+      <div class="appbar"><button class="icon-btn rp">${icon("menu")}</button><div class="search" style="flex:1"><div class="bar" style="background:var(--md-surface-container)">${icon("search", "pad")}<input placeholder="搜尋郵件" aria-label="搜尋"></div></div><button class="icon-btn rp">${icon("account_circle")}</button></div>`,
+    setup: el => setupFlexBar(el),
+    props: [["Title / Subtitle", "標題與副標題"], ["Variant", "Small · CenterAligned · MediumFlexible（112 / 136 px）· LargeFlexible（120 / 152 px）· Search"], ["NavigationIcon / OnNavigate", "左側圖示（Material 名稱或圖片）"], ["Actions", "<code>{ { Icon, OnActivated } }</code>"], [":BindScroll(scrollingFrame)", "跟著捲動收合、捲動後底色變 SurfaceContainer"], ["Placeholder / Suggestions", "Search 版本（<code>bar.Search</code> 是內嵌的 Search）"]],
+    code: `
+local bar = MD3.TopAppBar.new({
+    Title = "收件匣",
+    Subtitle = "3 封未讀",
+    Variant = "MediumFlexible",
+    NavigationIcon = "menu",
+    Actions = { { Icon = "search", OnActivated = function() end } },
+    Parent = gui,
+})
+bar:BindScroll(myScrollingFrame)   -- 捲動時收合成 64 px`,
+  },
+  {
+    id: "tabs", name: "Tabs", group: "導覽", file: "Components/Tabs.lua", isNew: true,
+    desc: "Primary：指示條貼著文字、上緣圓角；Secondary：全寬 2 px。指示條會滑動。",
+    preview: `<div class="tabs icons" id="tabs1"><button class="tab on rp">${icon("videocam")}影片</button><button class="tab rp"><span class="bwrap" style="width:24px;height:24px">${icon("photo")}<span class="badge num" style="left:14px;top:-6px">3</span></span>相片</button><button class="tab rp">${icon("music_note")}音樂</button><span class="bar"></span></div>
+      <div class="tabs secondary" id="tabs2"><button class="tab on rp">總覽</button><button class="tab rp">規格</button><button class="tab rp">評論</button><span class="bar"></span></div>`,
+    setup: el => { setupTabs($("#tabs1", el), true); setupTabs($("#tabs2", el), false); },
+    props: [["Tabs", "<code>{ { Text, Icon, Badge } }</code>"], ["Variant", "Primary · Secondary"], ["Scrollable", "分頁很多時改成可捲動"], ["Selected", "初始分頁"]],
+    code: `
+local tabs = MD3.Tabs.new({
+    Tabs = { { Text = "影片", Icon = "videocam" }, { Text = "相片", Badge = 3 } },
+    Parent = gui,
+})
+tabs.Changed:Connect(function(index) end)`,
+  },
+  {
+    id: "navbar", name: "NavigationBar", group: "導覽", file: "Components/NavigationBar.lua",
+    desc: "手機底部的 3–5 個目的地。經典版 80 px；M3 Expressive 版 64 px，較寬的畫面可以用水平項目（圖示和文字並排在 40 px 的膠囊裡）。",
+    preview: `<div class="cap">經典（80 px）</div><div class="navbar" data-nav><div class="it on rp"><span class="ind">${icon("home")}</span>首頁</div><div class="it rp"><span class="ind">${icon("search")}<span class="badge dot" style="top:2px;right:16px"></span></span>搜尋</div><div class="it rp"><span class="ind">${icon("person")}</span>個人</div></div>
+      <div class="cap">Expressive = true（64 px）</div><div class="navbar xp" data-nav><div class="it on rp"><span class="ind">${icon("home")}</span>首頁</div><div class="it rp"><span class="ind">${icon("search")}</span>搜尋</div><div class="it rp"><span class="ind">${icon("person")}</span>個人</div></div>
+      <div class="cap">Layout = "Horizontal"</div><div class="navbar xp horiz" data-nav><div class="it on rp"><span class="ind">${icon("home")}<span>首頁</span></span></div><div class="it rp"><span class="ind">${icon("search")}<span>搜尋</span></span></div><div class="it rp"><span class="ind">${icon("person")}<span>個人</span></span></div></div>`,
+    setup: el => el.querySelectorAll("[data-nav]").forEach(bar => selectOne(bar, ".it")),
+    props: [["Destinations", "<code>{ { Icon, Label, Badge } }</code>（Icon 可用 Material 名稱）"], ["Selected", "初始選取"], ["Expressive", "64 px 的 Expressive 版"], ["Layout", "\"Horizontal\"：水平項目"], [":SetBadge(index, value)", "數字、true（小圓點）或 nil"]],
+    code: `
+local nav = MD3.NavigationBar.new({
+    Destinations = { { Icon = "home", Label = "首頁" }, { Icon = "search", Label = "搜尋", Badge = 3 } },
+    Layout = "Horizontal",
+    Parent = gui,
+})
+nav.Changed:Connect(function(index) end)`,
+  },
+  {
+    id: "rail", name: "NavigationRail", group: "導覽", file: "Components/NavigationRail.lua", isNew: true,
+    desc: "中型畫面的側邊目的地；收合 96 px（圖示疊文字），展開 220 px（並排，像抽屜）。左上的選單鈕可以切換。",
+    preview: `<div class="stage" style="height:340px"><div class="rail" id="rail"><button class="icon-btn rp menu-btn" id="railMenu">${icon("menu")}</button><button class="fab rp">${icon("edit")}<span class="lbl">撰寫</span></button>
+      <div class="it on rp"><span class="ind">${icon("inbox")}<span class="lbl">收件匣</span></span><span class="lbl">收件匣</span></div><div class="it rp"><span class="ind">${icon("send")}<span class="lbl">寄出</span></span><span class="lbl">寄出</span></div><div class="it rp"><span class="ind">${icon("favorite")}<span class="lbl">最愛</span></span><span class="lbl">最愛</span></div></div></div>`,
+    setup: el => { selectOne($("#rail", el), ".it"); $("#railMenu", el).addEventListener("click", () => { const r = $("#rail", el); r.classList.toggle("expanded"); $("#railMenu .ms", el).textContent = r.classList.contains("expanded") ? "menu_open" : "menu"; }); },
+    props: [["Items", "<code>{ { Icon, Label, Badge } }</code>"], ["Selected / Expanded", "初始狀態"], ["Menu", "展開 / 收合鈕（預設開）"], ["FAB", "<code>{ Icon, Text, Callback }</code>"]],
+    code: `
+local rail = MD3.NavigationRail.new({
+    Items = { { Icon = "inbox", Label = "收件匣", Badge = 3 }, { Icon = "send", Label = "寄出" } },
+    FAB = { Icon = "edit", Text = "撰寫" },
+    Parent = gui,
+})
+rail:SetExpanded(true)`,
+  },
+  {
+    id: "drawer", name: "NavigationDrawer", group: "導覽", file: "Components/NavigationDrawer.lua", isNew: true,
+    desc: "360 px 的目的地面板；Modal 從左側滑入、帶遮罩，Standard 常駐。",
+    preview: `<div class="drawer" id="drawer"><h5>郵件</h5><div class="it on rp">${icon("inbox")}<span>收件匣</span><span>24</span></div><div class="it rp">${icon("send")}<span>寄件備份</span></div><div class="it rp">${icon("star")}<span>已加星號</span></div><div class="sep"></div><h5>標籤</h5><div class="it rp">${icon("bookmark")}<span>家人</span></div></div>`,
+    setup: el => selectOne($("#drawer", el), ".it"),
+    props: [["Title", "標題"], ["Items", "<code>{ Label, Icon, Badge }</code>、<code>{ Header = \"...\" }</code>、<code>{ Divider = true }</code>"], ["Modal", "預設 true；<code>:Open()</code> / <code>:Close()</code>"]],
+    code: `
+local drawer = MD3.NavigationDrawer.new({
+    Title = "郵件",
+    Items = { { Label = "收件匣", Icon = "inbox", Badge = "24" }, { Divider = true }, { Header = "標籤" }, { Label = "家人" } },
+    Parent = gui,
+})
+drawer:Open()`,
+  },
+  {
+    id: "search", name: "Search", group: "導覽", file: "Components/Search.lua", isNew: true,
+    desc: "膠囊形搜尋列，打字時在下方展開建議清單。",
+    preview: `<div class="search" id="search"><div class="bar">${'<button class="icon-btn rp">' + icon("search") + "</button>"}<input placeholder="搜尋設定或玩家" aria-label="搜尋"><button class="icon-btn rp">${icon("mic")}</button></div></div>`,
+    setup: el => setupSearch($("#search", el)),
+    props: [["Placeholder", "提示文字"], ["LeadingIcon / TrailingIcons", "左側圖示；右側圖示 <code>{ { Icon, Callback } }</code>"], ["Suggestions", "字串陣列，或 <code>function(query) return {...} end</code>"]],
+    code: `
+local search = MD3.Search.new({ Placeholder = "搜尋", Suggestions = { "Wi-Fi", "藍牙", "電池" }, Parent = gui })
+search.SuggestionChosen:Connect(function(text) end)
+search.Submitted:Connect(function(text) end)`,
+  },
+  {
+    id: "menu", name: "Menu", group: "選擇", file: "Components/Menu.lua", isNew: true, previewClass: "pop",
+    desc: "M3 Expressive 選單：圓角 16、項目 44 px，可帶圖示、快捷鍵、說明、分隔線與分組標題；點外面就關。",
+    preview: `<div style="position:relative"><button class="btn tonal rp" id="menuGo">開啟選單</button></div>`,
+    setup: el => $("#menuGo", el).addEventListener("click", ev => { ev.stopPropagation(); toggleMenu($("#menuGo", el).parentElement, [["剪下", "content_cut", "Ctrl+X"], ["複製", "content_copy", "Ctrl+C"], ["貼上", "content_paste", "Ctrl+V", "dis"], "-", "排序", ["依名稱", "", "", "sel"], ["依日期"]]); }),
+    props: [["Items", "<code>{ Text, Icon, Trailing, Supporting, Selected, Disabled, Callback }</code>，<code>\"-\"</code> 分隔線，<code>{ Section = \"...\" }</code>"], ["Variant", "Standard · Vibrant"], [":Open(anchor)", "GuiObject 或 Vector2"]],
+    code: `
+local menu = MD3.Menu.new({
+    Items = {
+        { Text = "剪下", Icon = "content_cut", Trailing = "Ctrl+X" },
+        "-",
+        { Section = "排序" },
+        { Text = "依名稱", Selected = true },
+    },
+})
+menu.Selected:Connect(function(item, index) end)
+menu:Open(someButton.Instance)`,
+  },
+  {
+    id: "controls", name: "Switch · Checkbox · RadioButton · Chip", group: "選擇", file: "Components/Switch.lua …",
+    desc: "基本的選擇控制項。",
+    preview: `<span class="ctl"><button class="switch on" data-toggle></button>Switch</span><span class="ctl"><button class="check on rp" data-toggle>${icon("check")}</button>Checkbox</span>
+      <span class="ctl" id="radios"><button class="radio on"></button>A <button class="radio"></button>B</span>
+      <button class="chip rp">${icon("event")}Assist</button><button class="chip rp on" data-toggle>${icon("check")}Filter</button><button class="chip rp">Input ${icon("close")}</button>`,
+    setup: el => selectOne($("#radios", el), ".radio"),
+    props: [["Switch / Checkbox", "<code>Value</code>（Checkbox 可為 \"Indeterminate\"）"], ["RadioButton", "<code>RadioButton.Group(options, initial, parent)</code>"], ["Chip", "<code>Variant</code>：Assist · Filter · Input · Suggestion；<code>Removable</code>"]],
+    code: `
+MD3.Switch.new({ Value = true, Parent = gui })
+MD3.Checkbox.new({ Value = "Indeterminate", Parent = gui })
+MD3.RadioButton.Group({ { Value = "a", Text = "A" }, { Value = "b", Text = "B" } }, "a", gui)
+MD3.Chip.new({ Text = "Filter", Variant = "Filter", Parent = gui })`,
+  },
+  {
+    id: "slider", name: "Slider", group: "選擇", file: "Components/Slider.lua",
+    desc: "在範圍內選一個值。M3 Expressive：4 px 的把手條把軌道切開（兩側各 6 px 間隙），軌道外側大圓角、內側 2 px，尾端有停止點；五種尺寸，Medium 以上可以在軌道裡放圖示。可以拖拖看。",
+    preview: `<div class="xslider" style="--h:16px" data-v="35"></div><div class="xslider" style="--h:24px" data-v="50"></div><div class="xslider" style="--h:40px" data-v="65" data-icon="volume_up"></div><div class="xslider" style="--h:56px;--hh:68px" data-v="80" data-icon="volume_up"></div>`,
+    setup: el => el.querySelectorAll(".xslider").forEach(setupSlider),
+    props: [["Min / Max / Step", "範圍與間隔"], ["Value", "初始值"], ["Size", "XSmall（預設）· Small · Medium · Large · XLarge（軌道 16 / 24 / 40 / 56 / 96 px）"], ["Icon", "軌道內的圖示（Medium 以上）"], ["ValueIndicator / Format", "拖曳時的數值標籤；<code>Format = function(v) return v .. \"%\" end</code>"]],
+    code: `
+local slider = MD3.Slider.new({ Min = 0, Max = 100, Step = 1, Value = 60, Size = "Medium", Icon = "volume_up", Parent = gui })
+slider.Changed:Connect(function(value) end)`,
+  },
+  {
+    id: "datepicker", name: "DatePicker", group: "選擇", file: "Components/DatePicker.lua", isNew: true,
+    desc: "Modal（對話框）或 Docked（欄位下方）；可切換年份格、可選日期範圍。月份名稱可本地化。",
+    preview: `<div class="picker" id="dp"></div>`,
+    setup: el => setupDatePicker($("#dp", el)),
+    props: [["Value", "<code>{ Year, Month, Day }</code> 或 <code>os.time()</code>（預設今天）"], ["Range", "選開始與結束日期"], ["Variant", "Modal · Docked（<code>:Show(anchor)</code>）"], ["MonthNames / WeekdayNames / FirstDayOfWeek", "本地化"]],
+    code: `
+local picker = MD3.DatePicker.new({ Parent = gui })
+picker.Confirmed:Connect(function(date) print(date.Year, date.Month, date.Day) end)
+picker:Show()`,
+  },
+  {
+    id: "timepicker", name: "TimePicker", group: "選擇", file: "Components/TimePicker.lua", isNew: true,
+    desc: "錶盤（拖曳選時間）或輸入模式，12 / 24 小時制。下面的錶盤可以點。",
+    preview: `<div class="picker tp" id="tp"></div>`,
+    setup: el => setupTimePicker($("#tp", el)),
+    props: [["Hour / Minute", "0–23 / 0–59"], ["Is24Hour", "24 小時制（雙圈錶盤）"], ["Mode", "Dial · Input"]],
+    code: `
+local picker = MD3.TimePicker.new({ Hour = 21, Minute = 30, Parent = gui })
+picker.Confirmed:Connect(function(hour, minute) end)
+picker:Show()`,
+  },
+  {
+    id: "colorpicker", name: "ColorPicker", group: "選擇", file: "Components/ColorPicker.lua", isNew: true,
+    desc: "飽和度／明度方塊、色相條、HEX；可加透明度條和色票，內嵌或對話框（取消會還原）。試著拖拖看，然後套用成這個網頁的主題色。",
+    preview: `<div class="cp" id="cp"><div class="cp-area"><div class="cp-sv"><i></i></div><div class="cp-hue"><i></i></div></div><div class="cp-info"><span class="sw"></span><code></code></div><button class="btn filled sz s rp" style="margin-top:12px">套用為網頁主題色</button></div>`,
+    setup: el => setupColorPicker($("#cp", el)),
+    props: [["Value", "Color3 或 HEX"], ["Transparency", "給了就多一條透明度條"], ["Swatches", "true（內建色票）或自訂陣列"], ["Variant = \"Dialog\"", "<code>Title</code>、<code>:Show()</code>、<code>.Confirmed</code>"]],
+    code: `
+local picker = MD3.ColorPicker.new({ Value = Color3.fromHex("#6750A4"), Swatches = true, Parent = gui })
+picker.Changed:Connect(function(color, transparency) end)
+
+local dialog = MD3.ColorPicker.new({ Variant = "Dialog", Title = "主題色", Parent = gui })
+dialog.Confirmed:Connect(function(color) MD3.Theme.Default():SetSeedColor(color) end)
+dialog:Show()`,
+  },
+  {
+    id: "textfield", name: "TextField", group: "文字輸入", file: "Components/TextField.lua",
+    desc: "Filled 或 Outlined，浮動標籤、說明文字與錯誤狀態。",
+    preview: `<div class="tf filled"><label>名稱</label><input value="Alice"><small>會顯示在個人頁</small></div><div class="tf outlined"><label>簡介</label><input placeholder=" "></div>`,
+    props: [["Variant", "Filled · Outlined"], ["Label / SupportingText", "標籤與說明"], [":SetError(on, text)", "錯誤狀態"]],
+    code: `
+local field = MD3.TextField.new({ Label = "名稱", Variant = "Filled", SupportingText = "會顯示在個人頁", Parent = gui })
+print(field:GetText())`,
+  },
+  {
+    id: "divider", name: "Divider", group: "容器", file: "Components/Divider.lua",
+    desc: "分隔內容的細線。",
+    preview: `<div class="divider"></div>`,
+    props: [["Vertical", "直線"]],
+    code: `MD3.Divider.new({ Parent = gui })`,
+  },
+];
+
+/* ---- Overlays inside a stage ---- */
+function overlay(el, triggerSel, targets) {
+  const show = on => targets.forEach(s => $(s, el).classList.toggle("show", on));
+  $(triggerSel, el).addEventListener("click", () => show(true));
+  targets.forEach(s => $(s, el).addEventListener("click", ev => { if (ev.target.closest("[data-close]") || ev.target.classList.contains("scrim")) show(false); }));
+  // the shared scrim closes every sheet in the stage
+  $(targets[0], el).addEventListener("click", () => el.querySelectorAll(".show").forEach(n => n.classList.remove("show")));
+}
+
+/* ---- Menu (shared by Menu / SplitButton) ---- */
+let openMenu = null;
+function toggleMenu(anchorParent, items, onClose) {
+  if (openMenu) { const was = openMenu.parentElement === anchorParent; closeMenu(); if (was) return; }
+  const m = document.createElement("div");
+  m.className = "menu";
+  m.style.cssText = "left:0;top:calc(100% + 2px)";
+  m.innerHTML = items.map(it => {
+    if (it === "-") return `<div class="sep"></div>`;
+    if (typeof it === "string") return `<div class="sec">${it}</div>`;
+    const [text, ic, key, cls] = it;
+    return `<div class="mi rp ${cls || ""}">${ic ? icon(ic) : ""}<span>${text}</span>${key ? `<span class="k">${key}</span>` : ""}</div>`;
+  }).join("");
+  m.addEventListener("click", ev => { if (ev.target.closest(".mi")) closeMenu(); ev.stopPropagation(); });
+  anchorParent.style.position = "relative";
+  anchorParent.appendChild(m);
+  openMenu = m; openMenu._onClose = onClose;
+}
+function closeMenu() { if (!openMenu) return; const cb = openMenu._onClose; openMenu.remove(); openMenu = null; cb && cb(); }
+document.addEventListener("click", () => closeMenu());
+
+/* ---- Tabs ---- */
+function setupTabs(tabs, primary) {
+  const bar = $(".bar", tabs), all = [...tabs.querySelectorAll(".tab")];
+  const place = () => {
+    const on = tabs.querySelector(".tab.on"); if (!on) return;
+    const tr = tabs.getBoundingClientRect();
+    let target = on;
+    if (primary) { // hug the content (icon + label), at least 24 px
+      const r = document.createRange(); r.selectNodeContents(on); const cr = r.getBoundingClientRect();
+      const w = Math.max(24, cr.width); bar.style.left = (cr.left - tr.left + (cr.width - w) / 2) + "px"; bar.style.width = w + "px"; return;
+    }
+    const r = target.getBoundingClientRect(); bar.style.left = (r.left - tr.left) + "px"; bar.style.width = r.width + "px";
+  };
+  all.forEach(t => t.addEventListener("click", () => { all.forEach(o => o.classList.toggle("on", o === t)); place(); }));
+  new ResizeObserver(place).observe(tabs);
+  document.fonts && document.fonts.ready.then(place);
+  place();
+}
+
+/* ---- Expressive slider (as in Slider.lua: handle bar, 6 px gaps, stop dot, value label) ---- */
+function setupSlider(root) {
+  let v = +root.dataset.v / 100;
+  root.innerHTML = `<div class="act"></div><div class="handle"></div><div class="ina"></div><span class="stop"></span><span class="val"></span>` + (root.dataset.icon ? `<span class="ms ic">${root.dataset.icon}</span>` : "");
+  const act = $(".act", root), ina = $(".ina", root), handle = $(".handle", root), val = $(".val", root), stop = $(".stop", root);
+  function render() {
+    const w = root.clientWidth, half = 2, gap = 6;
+    const center = v * (w - 4) + half;
+    act.style.width = Math.max(0, center - half - gap) + "px";
+    act.style.display = v > 0.001 ? "" : "none";
+    ina.style.display = v < 0.999 ? "" : "none";
+    stop.style.display = v < 0.999 ? "" : "none";
+    handle.style.margin = `0 ${v > 0.001 ? gap : 0}px 0 ${v < 0.999 ? 0 : gap}px`;
+    val.style.left = center + "px"; val.textContent = Math.round(v * 100);
+  }
+  const set = e => { const r = root.getBoundingClientRect(); v = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); render(); };
+  root.addEventListener("pointerdown", e => { root.setPointerCapture(e.pointerId); root.classList.add("drag"); set(e); });
+  root.addEventListener("pointermove", e => root.classList.contains("drag") && set(e));
+  root.addEventListener("pointerup", () => root.classList.remove("drag"));
+  new ResizeObserver(render).observe(root);
+  render();
+}
+
+/* ---- Flexible app bar (as in TopAppBar:BindScroll) ---- */
+function setupFlexBar(el) {
+  const bar = $("#flexBar", el), list = $("#flexList", el);
+  list.innerHTML = Array.from({ length: 12 }, (_, i) => `<div class="li two rp"><span class="avatar">${String.fromCharCode(65 + i)}</span><div class="t"><b>郵件 ${i + 1}</b><span>往下捲，標題列會收合成 64 px</span></div></div>`).join("");
+  const EXPANDED = 136, BAR = 64;
+  const update = () => {
+    const y = list.scrollTop, t = Math.min(1, Math.max(0, y / (EXPANDED - BAR)));
+    const h = EXPANDED - (EXPANDED - BAR) * t;
+    bar.style.height = h + "px"; list.style.top = h + "px";
+    $(".big", bar).style.opacity = 1 - Math.min(1, t * 1.6);
+    $(".small-title", bar).style.opacity = Math.min(1, Math.max(0, (t - 0.6) / 0.4));
+    bar.classList.toggle("scrolled", y > 0);
+  };
+  list.addEventListener("scroll", update, { passive: true });
+  update();
+}
+
+/* ---- Search ---- */
+function setupSearch(root) {
+  const input = $("input", root);
+  const words = ["Wi-Fi", "藍牙", "電池", "顯示", "音效", "通知", "隱私", "Alice", "Bob"];
+  let view = null;
+  const close = () => { view && view.remove(); view = null; };
+  const refresh = () => {
+    const q = input.value.toLowerCase();
+    const hits = words.filter(w => w.toLowerCase().includes(q)).slice(0, 5);
+    close();
+    if (!hits.length) return;
+    view = document.createElement("div"); view.className = "view";
+    view.innerHTML = hits.map(w => `<div class="rp">${icon(q ? "search" : "history")}<span>${w}</span></div>`).join("");
+    view.addEventListener("mousedown", ev => { const row = ev.target.closest("div.rp"); if (row) { input.value = row.textContent.replace(/^(search|history)/, ""); close(); } });
+    root.appendChild(view);
+  };
+  input.addEventListener("focus", refresh);
+  input.addEventListener("input", refresh);
+  input.addEventListener("blur", () => setTimeout(close, 150));
+}
+
+/* ---- Wavy progress (same geometry as the Wavy indicators in ProgressIndicator.lua) ---- */
+function setupWaves(el) {
+  const lin = $("#waveLin", el), ind = $("#waveInd", el), circ = $("#waveCirc", el), circInd = $("#waveCircInd", el);
+  const state2 = { v: 0.35, shown: 0.35, c: 0.65, cShown: 0.65 };
+  $("#waveRand", el).addEventListener("click", () => { state2.v = Math.random(); state2.c = Math.random(); });
+  const ramp = p => Math.min(1, Math.max(0, p / 0.1)) * Math.min(1, Math.max(0, (1 - p) / 0.1));
+  const smooth = x => x * x * (3 - 2 * x);
+  const line = (x1, x2, y, color) => `<line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="${color}" stroke-width="4" stroke-linecap="round"/>`;
+  function linear(svg, from, to, amp, wl, phase, stop) {
+    const w = svg.getBoundingClientRect().width || 300, mid = 5, half = 2, gap = 4;
+    let out = "";
+    const has = to - from >= half;
+    if (has && from > 0 && from - gap - half >= half) out += line(half, from - gap - half, mid, "var(--md-secondary-container)");
+    const ts = has ? to + gap + half : half;
+    if (w - half >= ts) { out += line(ts, w - half, mid, "var(--md-secondary-container)"); if (stop) out += `<circle cx="${w - half}" cy="${mid}" r="2" fill="var(--md-primary)"/>`; }
+    if (has) {
+      let d = ""; const a = from + half, b = Math.max(to - half, a), n = Math.max(1, Math.ceil((b - a) / 3));
+      for (let i = 0; i <= n; i++) { const x = a + (b - a) * i / n; d += (i ? "L" : "M") + x.toFixed(1) + " " + (mid + amp * Math.sin(2 * Math.PI * x / wl - phase)).toFixed(2); }
+      out += `<path d="${d}" fill="none" stroke="var(--md-primary)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>`;
+    }
+    svg.innerHTML = out;
+  }
+  function circular(svg, from, to, amp, phase, track) {
+    const c = 24, half = 2, R = c - 1.6 - half, gap = 4 / R, cap = half / R;
+    const waves = Math.max(1, Math.round(2 * Math.PI * R / 15));
+    const arc = (a0, a1, A) => { let d = ""; const n = Math.max(1, Math.ceil((a1 - a0) * R / 2)); for (let i = 0; i <= n; i++) { const t = a0 + (a1 - a0) * i / n; const r = R + A * Math.sin(waves * t - phase); d += (i ? "L" : "M") + (c + r * Math.sin(t)).toFixed(2) + " " + (c - r * Math.cos(t)).toFixed(2); } return d; };
+    let out = "";
+    if (track) { const a = to + gap + cap, b = from + 2 * Math.PI - gap - cap; if (b > a) out += `<path d="${arc(a, b, 0)}" fill="none" stroke="var(--md-secondary-container)" stroke-width="4" stroke-linecap="round"/>`; }
+    out += `<path d="${arc(from + cap, Math.max(to - cap, from + cap), amp)}" fill="none" stroke="var(--md-primary)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>`;
+    svg.innerHTML = out;
+  }
+  let last = performance.now(), phase = 0, clock = 0;
+  function frame(now) {
+    const dt = Math.min(0.1, (now - last) / 1000); last = now; clock += dt; phase = (phase + dt * 2 * Math.PI) % (2 * Math.PI);
+    state2.shown += (state2.v - state2.shown) * Math.min(1, dt * 10); state2.cShown += (state2.c - state2.cShown) * Math.min(1, dt * 10);
+    const w = lin.getBoundingClientRect().width || 300;
+    linear(lin, 0, state2.shown * w, 3 * ramp(state2.shown), 40, phase, true);
+    const u = (clock % 1.8) / 1.8;
+    linear(ind, smooth(Math.min(1, Math.max(0, u * 1.5 - 0.5))) * w, smooth(Math.min(1, u * 1.5)) * w, 3, 20, phase * 1.5, false);
+    circular(circ, 0, state2.cShown * 2 * Math.PI, 1.6 * ramp(state2.cShown), phase, true);
+    const spin = clock * 2 * Math.PI / 1.6, span = 0.08 + 0.62 * (0.5 - 0.5 * Math.cos(clock * 2 * Math.PI / 1.4));
+    circular(circInd, spin, spin + span * 2 * Math.PI, 1.6, phase, false);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+
+/* ---- Carousel (keylines, as in Carousel.lua) ---- */
+function setupCarousel(root) {
+  const track = $(".track", root);
+  const tones = [30, 40, 50, 60, 35, 45, 55, 65];
+  const items = tones.map((t, i) => { const d = document.createElement("div"); d.className = "ci rp"; d.textContent = "項目 " + (i + 1); track.appendChild(d); return d; });
+  const GAP = 8, SMALL = 48, H = 180;
+  let K = null, large = 0;
+  function arrange() {
+    const V = root.clientWidth; if (!V) return;
+    large = Math.max(Math.floor(V * 0.55), SMALL * 2);
+    let count = Math.max(1, Math.floor((V - SMALL - 2 * GAP) / (large + GAP)));
+    let medium = V - count * (large + GAP) - GAP - SMALL;
+    if (medium < SMALL) { medium = 0; large = (V - SMALL) / count - GAP; } else if (medium > large) medium = large;
+    const step = large + GAP; K = [];
+    K.push([large / 2 - step, -SMALL / 2 - GAP, SMALL]);
+    for (let i = 0; i < count; i++) K.push([large / 2 + i * step, large / 2 + i * step, large]);
+    let nv = large / 2 + count * step;
+    if (medium > 0) { K.push([nv, count * step + medium / 2, medium]); nv += step; }
+    K.push([nv, V - SMALL / 2, SMALL]); K.push([nv + step, V + SMALL / 2 + GAP, SMALL]);
+    track.style.width = (V + Math.max(0, (items.length - count) * step)) + "px";
+    place();
+  }
+  function map(v) {
+    const f = K[0], l = K[K.length - 1];
+    if (v <= f[0]) return [f[1] - (f[0] - v), f[2]];
+    if (v >= l[0]) return [l[1] + (v - l[0]), l[2]];
+    for (let i = 0; i < K.length - 1; i++) { const a = K[i], b = K[i + 1]; if (v >= a[0] && v <= b[0]) { const t = (v - a[0]) / Math.max(b[0] - a[0], 1e-6); return [a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; } }
+    return [v, large];
+  }
+  function place() {
+    const s = root.scrollLeft, step = large + GAP;
+    items.forEach((it, i) => {
+      const [c, w] = map(i * step + large / 2 - s);
+      it.style.left = (s + c - w / 2) + "px"; it.style.width = w + "px";
+      it.style.background = "linear-gradient(135deg, var(--md-primary), var(--md-tertiary))";
+      it.style.filter = `hue-rotate(${tones[i] * 3}deg)`;
+      it.style.color = w > large * 0.6 ? "#fff" : "transparent";
+    });
+  }
+  root.addEventListener("scroll", place, { passive: true });
+  new ResizeObserver(arrange).observe(root);
+  arrange();
+}
+
+/* ---- Date picker ---- */
+function setupDatePicker(root) {
+  const today = new Date(); let y = today.getFullYear(), m = today.getMonth(); let sel = new Date(today);
+  const MONTHS = ["一月", "二月", "三月", "四月", "五月", "六月", "七月", "八月", "九月", "十月", "十一月", "十二月"];
+  const WD = ["日", "一", "二", "三", "四", "五", "六"];
+  function render() {
+    const first = new Date(y, m, 1).getDay(), days = new Date(y, m + 1, 0).getDate();
+    let cells = WD.map(d => `<span class="muted">${d}</span>`).join("");
+    for (let i = 0; i < first; i++) cells += "<span></span>";
+    for (let d = 1; d <= days; d++) {
+      const isToday = d === today.getDate() && m === today.getMonth() && y === today.getFullYear();
+      const isSel = d === sel.getDate() && m === sel.getMonth() && y === sel.getFullYear();
+      cells += `<button class="rp ${isToday ? "today" : ""} ${isSel ? "sel" : ""}" data-d="${d}">${d}</button>`;
+    }
+    root.innerHTML = `<div class="dp-head"><small>選擇日期</small><div>${sel.getMonth() + 1}月${sel.getDate()}日 週${WD[sel.getDay()]}</div></div>
+      <div class="dp-ctl"><span>${y} 年 ${MONTHS[m]} ${icon("arrow_drop_down")}</span><button class="icon-btn rp" data-nav="-1">${icon("chevron_left")}</button><button class="icon-btn rp" data-nav="1">${icon("chevron_right")}</button></div>
+      <div class="dp-grid">${cells}</div><div class="acts"><button class="btn text rp">取消</button><button class="btn text rp">確定</button></div>`;
+  }
+  root.addEventListener("click", ev => {
+    const nav = ev.target.closest("[data-nav]"), day = ev.target.closest("[data-d]");
+    if (nav) { m += +nav.dataset.nav; if (m < 0) { m = 11; y--; } if (m > 11) { m = 0; y++; } render(); }
+    if (day) { sel = new Date(y, m, +day.dataset.d); render(); }
+  });
+  render();
+}
+
+/* ---- Time picker (dial) ---- */
+function setupTimePicker(root) {
+  let hour = 9, minute = 30, pm = true, mode = "h";
+  root.innerHTML = `<small>選擇時間</small><div class="tp-time"><button class="tp-box on" data-m="h"></button><span class="tp-colon">:</span><button class="tp-box" data-m="m"></button><div class="tp-period"><button data-p="am">AM</button><button data-p="pm">PM</button></div></div>
+    <div class="dial"><span class="hand"></span><span class="knob"></span><span class="center"></span></div><div class="acts" style="padding:16px 0 0"><button class="btn text rp">取消</button><button class="btn text rp">確定</button></div>`;
+  const dial = $(".dial", root);
+  for (let i = 0; i < 12; i++) { const n = document.createElement("span"); n.className = "n"; dial.appendChild(n); }
+  const pos = (deg, r) => [128 + r * Math.sin(deg * Math.PI / 180), 128 - r * Math.cos(deg * Math.PI / 180)];
+  function render() {
+    const [hb, mb] = root.querySelectorAll(".tp-box");
+    hb.textContent = hour; mb.textContent = String(minute).padStart(2, "0");
+    hb.classList.toggle("on", mode === "h"); mb.classList.toggle("on", mode === "m");
+    root.querySelectorAll(".tp-period button").forEach(b => b.classList.toggle("on", (b.dataset.p === "pm") === pm));
+    const deg = mode === "h" ? (hour % 12) * 30 : minute * 6;
+    [...dial.querySelectorAll(".n")].forEach((n, i) => {
+      const value = mode === "h" ? (i === 0 ? 12 : i) : i * 5;
+      const [x, yy] = pos(i * 30, 100); n.style.left = x + "px"; n.style.top = yy + "px";
+      n.textContent = mode === "h" ? value : String(value).padStart(2, "0");
+      n.classList.toggle("on", i * 30 === deg);
+    });
+    const [kx, ky] = pos(deg, 100); const knob = $(".knob", root); knob.style.left = kx + "px"; knob.style.top = ky + "px";
+    $(".hand", root).style.transform = `rotate(${deg + 180}deg)`;
+  }
+  function pick(ev) {
+    const r = dial.getBoundingClientRect(); const dx = ev.clientX - r.left - r.width / 2, dy = ev.clientY - r.top - r.height / 2;
+    const deg = (Math.atan2(dx, -dy) * 180 / Math.PI + 360) % 360;
+    if (mode === "h") { const h = Math.round(deg / 30) % 12; hour = h === 0 ? 12 : h; } else minute = Math.round(deg / 6) % 60;
+    render();
+  }
+  let dragging = false;
+  dial.addEventListener("pointerdown", ev => { dragging = true; dial.setPointerCapture(ev.pointerId); pick(ev); });
+  dial.addEventListener("pointermove", ev => dragging && pick(ev));
+  dial.addEventListener("pointerup", () => { dragging = false; if (mode === "h") { mode = "m"; render(); } });
+  root.addEventListener("click", ev => { const b = ev.target.closest("[data-m]"), p = ev.target.closest("[data-p]"); if (b) mode = b.dataset.m; if (p) pm = p.dataset.p === "pm"; if (b || p) render(); });
+  render();
+}
+
+/* ---- Color picker ---- */
+function setupColorPicker(root) {
+  let h = 0.72, s = 0.6, v = 0.65;
+  const sv = $(".cp-sv", root), hue = $(".cp-hue", root);
+  const hsv = (h, s, v) => { const i = Math.floor(h * 6), f = h * 6 - i, p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s); return [[v, t, p], [q, v, p], [p, v, t], [p, q, v], [t, p, v], [v, p, q]][i % 6]; };
+  function render() {
+    const c = hex(hsv(h, s, v));
+    sv.style.setProperty("--hue", hex(hsv(h, 1, 1)));
+    const k = $("i", sv); k.style.left = s * 100 + "%"; k.style.top = (1 - v) * 100 + "%"; k.style.background = c;
+    $("i", hue).style.top = h * 100 + "%";
+    $(".sw", root).style.background = c; $("code", root).textContent = c.toUpperCase();
+  }
+  const drag = (el, fn) => { let on = false; el.addEventListener("pointerdown", e => { on = true; el.setPointerCapture(e.pointerId); fn(e); }); el.addEventListener("pointermove", e => on && fn(e)); el.addEventListener("pointerup", () => (on = false)); };
+  drag(sv, e => { const r = sv.getBoundingClientRect(); s = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); v = 1 - Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)); render(); });
+  drag(hue, e => { const r = hue.getBoundingClientRect(); h = Math.min(0.999, Math.max(0, (e.clientY - r.top) / r.height)); render(); });
+  $(".btn", root).addEventListener("click", () => { state.seed = hex(hsv(h, s, v)); applyTheme(); });
+  render();
+}
+
+/* ================= Render the component list + nav ================= */
+const list = $("#compList");
+const groups = [...new Set(COMPONENTS.map(c => c.group))];
+list.innerHTML = groups.map(g => `<h3 style="margin:28px 0 12px" id="group-${g}">${g}</h3><div class="grid-cards">` +
+  COMPONENTS.filter(c => c.group === g).map(c => `
+  <article class="comp" id="c-${c.id}">
+    <div class="comp-head"><h3>${c.name}</h3>${c.isNew ? '<span class="new">新</span>' : ""}<span class="file">src/${c.file}</span></div>
+    <p>${c.desc}</p>
+    <div class="preview ${c.previewClass || ""}">${c.preview}</div>
+    <details class="more"><summary>${icon("expand_more")}參數與程式碼</summary>
+      <table class="props" style="margin-top:8px"><tbody>${c.props.map(([k, d]) => `<tr><td><code>${esc(k)}</code></td><td>${d}</td></tr>`).join("")}</tbody></table>
+      ${codeBlock(c.code)}
+    </details>
+  </article>`).join("") + "</div>").join("");
+for (const c of COMPONENTS) if (c.setup) { try { c.setup($("#c-" + c.id)); } catch (e) { console.error(c.id, e); } }
+
+const side = $("#side");
+side.innerHTML = `<a href="#start">${icon("rocket_launch")}快速開始</a><a href="#window">${icon("web_asset")}視窗 API</a>` +
+  groups.map(g => `<h4>${g}</h4>` + COMPONENTS.filter(c => c.group === g).map(c => `<a href="#c-${c.id}">${c.name.split(" · ")[0]}${c.isNew ? '<span class="new" style="margin-left:auto">新</span>' : ""}</a>`).join("")).join("") +
+  `<h4>其他</h4><a href="#tokens">${icon("palette")}設計 token</a><a href="#dev">${icon("terminal")}開發與測試</a>`;
+side.addEventListener("click", ev => { if (ev.target.closest("a")) document.body.classList.remove("nav-open"); });
+const links = [...side.querySelectorAll("a")];
+const observer = new IntersectionObserver(entries => {
+  for (const e of entries) if (e.isIntersecting) { const id = e.target.id; links.forEach(a => a.classList.toggle("active", a.getAttribute("href") === "#" + id)); }
+}, { rootMargin: "-80px 0px -70% 0px" });
+document.querySelectorAll("section.block, article.comp").forEach(s => observer.observe(s));
+
+/* Window mock tabs */
+selectOne($("#wtabs"), "div");
+
+/* ================= Tokens ================= */
+const ROLES = ["Primary", "OnPrimary", "PrimaryContainer", "OnPrimaryContainer", "Secondary", "OnSecondary", "SecondaryContainer", "OnSecondaryContainer", "Tertiary", "OnTertiary", "TertiaryContainer", "OnTertiaryContainer", "Error", "OnError", "ErrorContainer", "OnErrorContainer", "Surface", "OnSurface", "OnSurfaceVariant", "SurfaceContainerLowest", "SurfaceContainerLow", "SurfaceContainer", "SurfaceContainerHigh", "SurfaceContainerHighest", "Outline", "OutlineVariant", "InverseSurface", "InverseOnSurface", "PrimaryFixed", "PrimaryFixedDim", "OnPrimaryFixed", "OnPrimaryFixedVariant"];
+function renderSwatches() {
+  const box = $("#swatches"); if (!box) return;
+  const textFor = role => { const n = parseInt(colors[role].slice(1), 16); const l = (0.299 * (n >> 16 & 255) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255)) / 255; return l > 0.55 ? "#111" : "#fff"; };
+  box.innerHTML = ROLES.map(r => `<div class="swatch" style="background:${colors[r]};color:${textFor(r)};${r.startsWith("Surface") || r === "Outline" ? "box-shadow:inset 0 0 0 1px var(--md-outline-variant)" : ""}"><b style="font-weight:500">${r}</b><code>${colors[r].toUpperCase()}</code></div>`).join("");
+}
+const TYPE = [["DisplayLarge", 57, 400], ["DisplayMedium", 45, 400], ["DisplaySmall", 36, 400], ["HeadlineLarge", 32, 400], ["HeadlineMedium", 28, 400], ["HeadlineSmall", 24, 400], ["TitleLarge", 22, 400], ["TitleMedium", 16, 500], ["TitleSmall", 14, 500], ["BodyLarge", 16, 400], ["BodyMedium", 14, 400], ["BodySmall", 12, 400], ["LabelLarge", 14, 500], ["LabelMedium", 12, 500], ["LabelSmall", 11, 500]];
+$("#typeScale").innerHTML = TYPE.map(([n, size, w]) => `<div class="type-row"><code>${n} · ${size}px</code><span style="font-size:${size}px;font-weight:${w};line-height:1.2">Material 3 字級</span></div>`).join("") +
+  `<p class="muted" style="margin-top:12px">每一種都有 Emphasized 版本（加粗一級），例如 <code>"LabelLargeEmphasized"</code>，或 <code>Typography.Apply(label, "LabelLarge", true)</code>。</p>`;
+const SHAPES = [["None", 0], ["ExtraSmall", 4], ["Small", 8], ["Medium", 12], ["Large", 16], ["LargeIncreased", 20], ["ExtraLarge", 28], ["ExtraLargeIncreased", 32], ["ExtraExtraLarge", 48], ["Full", 48]];
+$("#shapes").innerHTML = SHAPES.map(([n, r]) => `<div class="shape"><div style="border-radius:${r}px"></div>${n}<br>${n === "Full" ? "全圓" : r + " px"}</div>`).join("");
+$("#elevs").innerHTML = [0, 1, 2, 3, 4, 5].map(l => `<div style="box-shadow:${l ? "var(--elev-" + l + ")" : "none"}">Level ${l}</div>`).join("");
+const SPRINGS = [["FastSpatial", 0.9, 1400], ["DefaultSpatial", 0.9, 700], ["SlowSpatial", 0.9, 300], ["FastEffects", 1, 3800], ["DefaultEffects", 1, 1600], ["SlowEffects", 1, 800]];
+$("#springs").innerHTML = SPRINGS.map(([n, d, k]) => `<div class="spring"><code>${n}<br><span class="muted">ζ ${d} · k ${k}</span></code><div class="lane"><i data-k="${k}" data-d="${d}"></i></div></div>`).join("");
+let springOut = false;
+$("#springGo").addEventListener("click", () => {
+  springOut = !springOut;
+  document.querySelectorAll(".spring .lane i").forEach(dot => {
+    const k = +dot.dataset.k, zeta = +dot.dataset.d, c = 2 * zeta * Math.sqrt(k);
+    const lane = dot.parentElement, goal = springOut ? lane.clientWidth - 32 : 0;
+    let x = dot._x || 0, v = dot._v || 0, last = performance.now();
+    cancelAnimationFrame(dot._raf);
+    const step = now => {
+      let dt = Math.min(0.1, (now - last) / 1000); last = now;
+      while (dt > 0) { const h = Math.min(1 / 240, dt); dt -= h; v += (-k * (x - goal) - c * v) * h; x += v * h; }
+      dot._x = x; dot._v = v; dot.style.transform = `translateX(${x}px)`;
+      if (Math.abs(x - goal) > 0.1 || Math.abs(v) > 1) dot._raf = requestAnimationFrame(step); else { dot._x = goal; dot._v = 0; dot.style.transform = `translateX(${goal}px)`; }
+    };
+    dot._raf = requestAnimationFrame(step);
+  });
+});
+
+applyTheme();
+addCopyButtons(document);
+</script>
+</body>
+</html>
