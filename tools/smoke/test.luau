@@ -122,48 +122,72 @@ do -- the card lays out its children: the press overlay must stay out of that
 	local touch = overlay and overlay:FindFirstChild("Touch")
 	check(overlay ~= nil and overlay.ClassName == "Folder" and touch ~= nil, "Card's press overlay should sit in a Folder")
 	check(card.Instance:FindFirstChild("StateLayer") == nil and touch:FindFirstChild("StateLayer") ~= nil, "Card's state layer was put in its UIListLayout")
-	check(card.Instance:FindFirstChild("Ripples") == nil and touch:FindFirstChild("Ripples") ~= nil, "Card's ripples were put in its UIListLayout")
+	check(card.Instance:FindFirstChild("Ripple") == nil and touch:FindFirstChild("Ripple") ~= nil, "Card's ripples were put in its UIListLayout")
 	check(touch.Position == UDim2.fromOffset(-16, -16) and touch.Size == UDim2.new(1, 32, 1, 32), "Card's overlay should undo the card's padding")
 end
 
-do -- Ripples: clipped to the surface's shape, placed in fractions of its size
+do -- Ripples: grow from the press point into the surface's own shape, never past its bounds
+	-- The mock applies tween goals at once; record where each ripple started.
+	local tweenService = game:GetService("TweenService")
+	local realCreate = tweenService.Create
+	local starts = {}
+	tweenService.Create = function(self, inst, info, goals)
+		if starts[inst] == nil and (inst.Name == "Ripple" or (inst.Parent and inst.Parent.Name == "Ripple")) then
+			starts[inst] = { Position = inst.Position, Size = inst.Size, CornerRadius = inst.CornerRadius }
+		end
+		return realCreate(self, inst, info, goals)
+	end
+
 	local surface = Instance.new("TextButton")
 	surface.AbsolutePosition = Vector2.new(100, 100)
 	surface.AbsoluteSize = Vector2.new(200, 50)
-	MD3.Shape.Corner(MD3.Shape.Full, surface)
+	MD3.Shape.Corner(MD3.Shape.Full, surface) -- a pill: corner radius 25
 	surface.Parent = screen
-	local function ripplesOn()
-		local group = surface:FindFirstChild("Ripples")
+	local function ripples()
 		local list = {}
-		for _, child in (group and group:GetChildren() or {}) do
+		for _, child in surface:GetChildren() do
 			if child.Name == "Ripple" then
 				table.insert(list, child)
 			end
 		end
-		return list, group
+		return list
 	end
 
 	MD3.Ripple.Emit(surface, { UserInputType = Enum.UserInputType.MouseButton1, Position = Vector3.new(150, 110, 0) }, Color3.new(1, 1, 1))
-	local list, group = ripplesOn()
-	check(#list == 1 and surface:FindFirstChild("Ripple") == nil, "ripples should be drawn in a clipping group")
-	check(group.ClassName == "CanvasGroup", "the ripple group should be a CanvasGroup (clips to rounded corners)")
-	local corner = group:FindFirstChildOfClass("UICorner")
-	check(corner ~= nil and corner.CornerRadius.Scale == 1 and corner.CornerRadius.Offset == 0, "the ripple group should copy the surface's corners")
-	local circle = list[1]
-	-- (50, 10) into a 200 x 50 surface; the far corner is (150, 40) away.
-	check(circle.Position == UDim2.fromScale(0.25, 0.2), "a ripple should start at the press point, in fractions of the surface (UIScale-proof)")
-	local scale = 2 * math.sqrt(150 * 150 + 40 * 40) / 200
-	check(math.abs(circle.Size.X.Scale - scale) < 1e-9 and circle.Size.X.Offset == 0 and circle.SizeConstraint == Enum.SizeConstraint.RelativeXX,
-		"a ripple should grow round to the furthest corner")
+	local ripple = ripples()[1]
+	check(ripple ~= nil and surface:FindFirstChild("Ripples") == nil, "a ripple is a plain child of the surface (nothing to clip)")
+	local start, corner = starts[ripple], ripple:FindFirstChildOfClass("UICorner")
+	-- Pressed at (50, 10): x stays, y is pulled down to the pill's middle
+	-- line (inside the round ends); a 0.6 x 25 px circle.
+	check(start.Position == UDim2.fromScale(0.25, 0.5) and start.Size == UDim2.fromOffset(30, 30), "a ripple starts as a small circle at the press point, inside the shape")
+	check(starts[corner].CornerRadius.Offset == 15, "the start is round")
+	check(ripple.Position == UDim2.fromScale(0.5, 0.5) and ripple.Size == UDim2.fromScale(1, 1) and corner.CornerRadius.Offset == 25,
+		"a ripple ends as exactly the surface's own shape (never past its bounds, so AutomaticSize can't grow)")
 
 	MD3.Ripple.Emit(surface, Vector2.new(120, 120), Color3.new(1, 1, 1)) -- a bare position still works
-	local again, sameGroup = ripplesOn()
-	check(#again == 2 and sameGroup == group, "overlapping ripples should share the group")
+	check(#ripples() == 2, "overlapping ripples")
 	flushTweens()
-	check(surface:FindFirstChild("Ripples") == nil, "the ripple group should go away with its last ripple")
+	check(#ripples() == 0, "faded ripples are removed")
+
+	-- Under a UIScale the surface's own units are screen pixels / scale.
+	local scaled = Instance.new("Frame")
+	local uiScale = Instance.new("UIScale")
+	uiScale.Scale = 0.5
+	uiScale.Parent = scaled
+	local small = Instance.new("TextButton")
+	small.AbsolutePosition = Vector2.new(0, 0)
+	small.AbsoluteSize = Vector2.new(100, 20) -- 200 x 40 in its own units
+	MD3.Shape.Corner(UDim.new(0, 8), small)
+	small.Parent = scaled
+	MD3.Ripple.Emit(small, Vector2.new(50, 10), Color3.new(1, 1, 1))
+	local scaledRipple = small:FindFirstChild("Ripple")
+	check(starts[scaledRipple].Position == UDim2.fromScale(0.5, 0.5) and starts[scaledRipple].Size == UDim2.fromOffset(9.6, 9.6)
+		and scaledRipple:FindFirstChildOfClass("UICorner").CornerRadius.Offset == 8, "UIScale: sizes in the surface's own units")
+	flushTweens()
 
 	MD3.Ripple.Emit(surface, { UserInputType = Enum.UserInputType.Touch, Position = Vector3.new(150, 110, 0) }, Color3.new(1, 1, 1))
-	check(surface:FindFirstChild("Ripples") == nil, "a touch ripple should wait out the tap timeout (it may be a scroll)")
+	check(#ripples() == 0, "a touch ripple should wait out the tap timeout (it may be a scroll)")
+	tweenService.Create = realCreate
 	surface:Destroy()
 end
 
@@ -1173,9 +1197,8 @@ do -- Opening the color picker: animated, header-only press feedback
 		rowFrame.Activated:Fire()
 	end
 	local function ripples()
-		local group = touch:FindFirstChild("Ripples")
 		local n = 0
-		for _, child in (group and group:GetChildren() or {}) do
+		for _, child in touch:GetChildren() do
 			if child.Name == "Ripple" then
 				n += 1
 			end
