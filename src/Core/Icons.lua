@@ -7,22 +7,16 @@
 	covers every glyph below, rendered as ordinary colorable text (so it
 	tints, resizes and themes exactly like a TextLabel).
 
-	Setup (one-time per game):
-		1. Download a Material Icons .ttf: assets/fonts/MaterialIconsOutlined-Regular.ttf
-		   in this repo (Outlined, the M3 look), or font/MaterialIcons-Regular.ttf
-		   from https://github.com/google/material-design-icons (Filled). Apache-2.0.
-		2. Upload it to Roblox Studio as a Font asset (Toolbox > your fonts,
-		   or Asset Manager) and copy its rbxassetid.
-		3. MD3.Icons.SetFont(Font.new("rbxassetid://<your id>"))
-
-	On executors none of this is needed: CreateWindow loads the icons as
-	sprite-sheet *images* instead (MD3.IconImages, see Icons.SetSheet), which
-	take priority over any font. The sheets hold Google's whole set, about
+	CreateWindow loads the icons as sprite-sheet *images* (MD3.IconImages,
+	see Icons.SetSheet); call MD3.IconImages.Load() yourself when using the
+	components without a window. Images take priority over any font. The sheets hold Google's whole set, about
 	4,300 names: every Material Icons name plus the Material Symbols (MD3)
 	names the Material Icons fonts don't have. Browse them at
 	https://fonts.google.com/icons, or Icons.Search("arrow") / Icons.Has(name).
-	MD3.IconFont.Load() can still load the font (Outlined by default; Filled
-	/ Round / Sharp also available); fonts only draw the Material Icons names.
+	MD3.IconFont.Load() can still load the font through getcustomasset
+	(Outlined by default; Filled / Round / Sharp also available), and
+	Icons.SetFont(font) takes any Material Icons font; fonts only draw the
+	Material Icons names.
 
 	Until SetFont is called, Icons.Apply() falls back to Roblox's own
 	BuilderIcons font, which ships inside every Roblox client (no download,

@@ -11,8 +11,9 @@
 
 		See examples/executor.lua for every element.
 
-	Components directly (Studio / your own game):
-		local MD3 = require(path.to.MaterialDesign3)
+	Components on their own (your own ScreenGui, no window):
+		local MD3 = loadstring(game:HttpGet(".../dist/MaterialDesign3.luau"))()
+		MD3.IconImages.Load() -- Material icon images (CreateWindow does this itself)
 
 		-- optional: recolor the whole app from one seed color (mutates the
 		-- shared default theme, so every already-built component updates live)
@@ -22,7 +23,7 @@
 		local button = MD3.Button.new({ Text = "Continue", Parent = someFrame })
 		button.Activated:Connect(function() print("clicked") end)
 
-	See example/init.client.lua for a fuller demo.
+	See examples/components.lua for every component.
 ]]
 local MD3 = {}
 

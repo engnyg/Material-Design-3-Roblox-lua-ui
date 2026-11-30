@@ -2,7 +2,8 @@
 	Executor environment shims. Script executors expose non-standard globals
 	(gethui, writefile, getcustomasset, ...) whose names and availability
 	differ per executor; everything here degrades gracefully when a function
-	is missing, so the library still runs in plain Roblox Studio/LocalScripts.
+	is missing (no file functions: no configs or icon downloads, but the UI
+	still works).
 
 	local Env = MD3.Env
 	Env.GetGuiParent()          -- gethui() > CoreGui > PlayerGui

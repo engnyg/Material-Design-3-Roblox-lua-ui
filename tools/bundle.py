@@ -4,8 +4,7 @@
 The modules use Roblox-style relative requires (`require(script.Parent.X)`),
 so the bundle rebuilds a tiny virtual `script` tree and passes each module
 its own `script` node plus a `require` that resolves those nodes. The result
-returns the MD3 table, so it works with `loadstring(source)()` or pasted
-into a single ModuleScript.
+returns the MD3 table, so it works with `loadstring(source)()`.
 
 Usage: python3 tools/bundle.py  ->  writes dist/MaterialDesign3.luau
 """
