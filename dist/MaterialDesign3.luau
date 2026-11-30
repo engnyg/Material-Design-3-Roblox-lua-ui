@@ -15730,22 +15730,16 @@ loaders[newNode("Icons", N_Core)] = function(script, require)
 	covers every glyph below, rendered as ordinary colorable text (so it
 	tints, resizes and themes exactly like a TextLabel).
 
-	Setup (one-time per game):
-		1. Download a Material Icons .ttf: assets/fonts/MaterialIconsOutlined-Regular.ttf
-		   in this repo (Outlined, the M3 look), or font/MaterialIcons-Regular.ttf
-		   from https://github.com/google/material-design-icons (Filled). Apache-2.0.
-		2. Upload it to Roblox Studio as a Font asset (Toolbox > your fonts,
-		   or Asset Manager) and copy its rbxassetid.
-		3. MD3.Icons.SetFont(Font.new("rbxassetid://<your id>"))
-
-	On executors none of this is needed: CreateWindow loads the icons as
-	sprite-sheet *images* instead (MD3.IconImages, see Icons.SetSheet), which
-	take priority over any font. The sheets hold Google's whole set, about
+	CreateWindow loads the icons as sprite-sheet *images* (MD3.IconImages,
+	see Icons.SetSheet); call MD3.IconImages.Load() yourself when using the
+	components without a window. Images take priority over any font. The sheets hold Google's whole set, about
 	4,300 names: every Material Icons name plus the Material Symbols (MD3)
 	names the Material Icons fonts don't have. Browse them at
 	https://fonts.google.com/icons, or Icons.Search("arrow") / Icons.Has(name).
-	MD3.IconFont.Load() can still load the font (Outlined by default; Filled
-	/ Round / Sharp also available); fonts only draw the Material Icons names.
+	MD3.IconFont.Load() can still load the font through getcustomasset
+	(Outlined by default; Filled / Round / Sharp also available), and
+	Icons.SetFont(font) takes any Material Icons font; fonts only draw the
+	Material Icons names.
 
 	Until SetFont is called, Icons.Apply() falls back to Roblox's own
 	BuilderIcons font, which ships inside every Roblox client (no download,
@@ -17643,7 +17637,8 @@ loaders[newNode("Env", N_Executor)] = function(script, require)
 	Executor environment shims. Script executors expose non-standard globals
 	(gethui, writefile, getcustomasset, ...) whose names and availability
 	differ per executor; everything here degrades gracefully when a function
-	is missing, so the library still runs in plain Roblox Studio/LocalScripts.
+	is missing (no file functions: no configs or icon downloads, but the UI
+	still works).
 
 	local Env = MD3.Env
 	Env.GetGuiParent()          -- gethui() > CoreGui > PlayerGui
@@ -24635,8 +24630,9 @@ loaders[N_root] = function(script, require)
 
 		See examples/executor.lua for every element.
 
-	Components directly (Studio / your own game):
-		local MD3 = require(path.to.MaterialDesign3)
+	Components on their own (your own ScreenGui, no window):
+		local MD3 = loadstring(game:HttpGet(".../dist/MaterialDesign3.luau"))()
+		MD3.IconImages.Load() -- Material icon images (CreateWindow does this itself)
 
 		-- optional: recolor the whole app from one seed color (mutates the
 		-- shared default theme, so every already-built component updates live)
@@ -24646,7 +24642,7 @@ loaders[N_root] = function(script, require)
 		local button = MD3.Button.new({ Text = "Continue", Parent = someFrame })
 		button.Activated:Connect(function() print("clicked") end)
 
-	See example/init.client.lua for a fuller demo.
+	See examples/components.lua for every component.
 ]]
 local MD3 = {}
 

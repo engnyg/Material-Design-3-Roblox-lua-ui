@@ -1,6 +1,6 @@
 # MD3 — Roblox Luau 版 Material Design 3 UI 庫
 
-一個從零打造的 Material Design 3（M3）UI 庫，純 Luau 撰寫、不依賴任何外部套件或圖片素材。**主要給 Roblox 腳本執行器（executor）使用**：一行 `loadstring` 載入後，就能用 `CreateWindow → Tab → Section → AddToggle / AddSlider …` 的方式快速組出 M3 風格的腳本介面；底層的 16 個 M3 元件也能單獨使用，或照舊用 [Rojo](https://rojo.space/) 同步進 Roblox Studio。
+一個從零打造的 Material Design 3（M3）UI 庫，純 Luau 撰寫、不依賴任何外部套件或圖片素材。**主要給 Roblox 腳本執行器（executor）使用**：一行 `loadstring` 載入後，就能用 `CreateWindow → Tab → Section → AddToggle / AddSlider …` 的方式快速組出 M3 風格的腳本介面；底層的 36 個 M3 元件也能在 executor 裡單獨使用（見下方「單獨使用元件」）。
 
 ## Executor 快速開始
 
@@ -305,21 +305,9 @@ tab:SetIconColor(nil) -- 分頁圖標改回跟著主題
 - **36 個元件，涵蓋 m3.material.io 元件清單**：Button（含 Expressive 五種尺寸、Round/Square、Toggle）、ButtonGroup、SplitButton、SegmentedButton、IconButton、FAB、FABMenu、Card、Switch、Checkbox、RadioButton、Slider、TextField、Search、Chip、Menu、List、Tabs、Dialog、BottomSheet、SideSheet、Snackbar、Tooltip、Badge、TopAppBar、Toolbar、NavigationBar、NavigationRail、NavigationDrawer、ProgressIndicator（線性／環形，含 Expressive 波浪版）、LoadingIndicator、DatePicker、TimePicker、ColorPicker（內嵌或對話框）、Carousel、Divider。
 - **無外部資源依賴**：陰影、水波紋、進度指示器都是用純 Frame / UIStroke / UIGradient 動態畫出來的，不需要上傳任何圖片資產就能運作。
 
-## 安裝
-
-1. 專案已附上 `default.project.json`，可直接用 Rojo 建置：
-   ```bash
-   rojo build -o MaterialDesign3.rbxlx
-   # 或搭配 Roblox Studio 外掛使用 rojo serve 即時同步
-   ```
-   `src/` 會同步進 `ReplicatedStorage.MaterialDesign3`，`example/` 會同步成 `StarterPlayerScripts.MD3Example` 示範腳本。
-2. 也可以直接把 `src` 資料夾整個丟進你自己的專案（例如 `ReplicatedStorage`），並依需求調整 `default.project.json`。
-
-### 從外部載入（單檔版）
+## 載入與開發
 
 `dist/MaterialDesign3.luau` 是把整個 `src/` 打包成的單一檔案，執行後回傳 `MD3` 表，不依賴任何 `script` 階層。Executor 直接用上面「Executor 快速開始」的 `loadstring(game:HttpGet(...))()` 即可。
-
-在一般 Roblox 遊戲（非 executor）裡要注意：客戶端（LocalScript）不能發 HTTP 請求也不能 `loadstring`，只有伺服器能用 `HttpService:GetAsync` 且須開啟 `ServerScriptService.LoadStringEnabled`。所以要在遊戲的客戶端 UI 使用，最穩的做法是把這個單檔內容貼進一個 ModuleScript（放在 `ReplicatedStorage`）然後 `require` 它。
 
 修改 `src/` 之後重新打包並跑冒煙測試：
 
@@ -330,29 +318,37 @@ python3 tools/smoke/run.py              # 需要 luau CLI，可用 LUAU=/path/to
 
 冒煙測試會用 `loadstring` 載入打包檔（跟 executor 載入同一條路徑），在模擬的 Roblox API 與模擬的 executor 檔案系統上建立並操作全部 36 個元件、executor 視窗的每一種元件、設定檔存讀、切換鍵、重複建立視窗的替換，再切換主題。
 
-## 單獨使用元件（Studio / 自己的遊戲）
+## 單獨使用元件
+
+不想用 `CreateWindow` 的整套視窗時，也可以自己建 ScreenGui，直接擺下面「元件一覽」裡的任何元件：
 
 ```lua
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local MD3 = require(ReplicatedStorage.MaterialDesign3)
+local MD3 = loadstring(game:HttpGet(
+    "https://raw.githubusercontent.com/engnyg/Material-Design-3-Roblox-lua-ui/main/dist/MaterialDesign3.luau"
+))()
+MD3.IconImages.Load() -- Material 圖標圖片（CreateWindow 會自動做；單獨用元件時自己呼叫）
+
+local gui = Instance.new("ScreenGui")
+gui.IgnoreGuiInset = true
+MD3.Env.ProtectGui(gui)
+gui.Parent = MD3.Env.GetGuiParent() -- gethui() > CoreGui > PlayerGui
 
 -- 全域主題是一個單例（singleton），修改它會讓所有已建立的元件即時更新
 local theme = MD3.Theme.Default()
-theme:SetSeedColor(Color3.fromHex("#006C51")) -- 換成你自己的品牌色
-theme:SetMode("Dark")                          -- "Light" | "Dark"
+theme:SetSeedColor(Color3.fromHex("#006C51"))
+theme:SetMode("Dark") -- "Light" | "Dark"
 
 local button = MD3.Button.new({
     Text = "繼續",
     Variant = "Filled", -- Filled / Tonal / Outlined / Text / Elevated
-    Parent = someScreenGuiOrFrame,
+    Parent = gui,
 })
-
 button.Activated:Connect(function()
     print("被按下了！")
 end)
 ```
 
-完整範例請看 `example/init.client.lua`，涵蓋文中列出的所有元件。（這份是給 Rojo／Studio 的 LocalScript 範例；executor 請看 `examples/executor.lua`。）
+每個元件的完整示範見 [`examples/components.lua`](examples/components.lua)。
 
 ## 元件一覽
 
@@ -454,20 +450,9 @@ MD3.Icons.Search("arrow")        -- 名稱含 "arrow" 的所有圖標（排序�
 - 內建設定頁（`Window:AddSettingsTab()`）的「Appearance → Icon style」下拉選單，選擇會存進設定檔（Flag `MD3_IconStyle`）。
 - 程式裡：`Window:SetIconStyle("Round")`（回傳實際顯示的樣式）或 `MD3.IconImages.Load("Round")`；`MD3.IconImages.CurrentStyle` 是目前顯示的樣式。
 
-**沒有 Material 字型時**（executor 不支援 `getcustomasset`、或在 Studio 還沒設定字型），圖標會改用 Roblox 客戶端本身就有的 **BuilderIcons** 字型（`rbxasset://LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/BuilderIcons.json`，Roblox App 介面用的那套）。它是連字（ligature）字型——文字 `gear` 會畫成齒輪——`Icons.lua` 內建了 Material 名稱到 BuilderIcons 名稱的對照表（`settings` → `gear`、`close` → `x`…）。也可以直接用任何 BuilderIcons 圖標：`Icon = "builder:sword"`。不想用可以呼叫 `MD3.Icons.SetBuilderIconsEnabled(false)`。優先順序：Material 字型 → BuilderIcons → 簡單符號。
+**沒有 Material 圖標圖片或字型時**（executor 不支援 `getcustomasset`），圖標會改用 Roblox 客戶端本身就有的 **BuilderIcons** 字型（`rbxasset://LuaPackages/Packages/_Index/BuilderIcons/BuilderIcons/BuilderIcons.json`，Roblox App 介面用的那套）。它是連字（ligature）字型——文字 `gear` 會畫成齒輪——`Icons.lua` 內建了 Material 名稱到 BuilderIcons 名稱的對照表（`settings` → `gear`、`close` → `x`…）。也可以直接用任何 BuilderIcons 圖標：`Icon = "builder:sword"`。不想用可以呼叫 `MD3.Icons.SetBuilderIconsEnabled(false)`。優先順序：Material 字型 → BuilderIcons → 簡單符號。
 
-以下是在 Studio／自己遊戲裡使用 Material 字型的做法。
-
-Roblox 沒有內建 Material Symbols 字型，所以要顯示「真正的」M3 平面圖標，本質上一定要一個圖標字型資產——沒有捷徑。`Icons.lua` 幫你把這件事做成一次性設定：
-
-1. 下載字型：線條版用本 repo 的 [`assets/fonts/MaterialIconsOutlined-Regular.ttf`](assets/fonts/MaterialIconsOutlined-Regular.ttf)，實心版用 [google/material-design-icons](https://github.com/google/material-design-icons) 的 `font/MaterialIcons-Regular.ttf`（皆為 Apache-2.0）。
-2. 在 Roblox Studio 把這個字型檔上傳成 Font 資產，拿到它的 `rbxassetid`。
-3. 遊戲啟動時執行一次：
-   ```lua
-   MD3.Icons.SetFont(Font.new("rbxassetid://<你的字型資產ID>"))
-   ```
-
-設定完成後，`Checkbox` 的勾勾／減號、`Chip` 的關閉按鈕都會自動改用內建的 Material 圖標字碼（`check`、`remove`、`close`…全部 2,234 個 Material Icons 名稱，字碼取自官方 `MaterialIcons-Regular.codepoints`，存在 `IconSheet.lua`），純文字字元渲染、可直接套色/縮放，不是圖片、更不是 emoji。在呼叫 `SetFont` 之前，這些元件會先用簡單的幾何符號（`✓`/`−`/`✕`）當退場機制，避免字型未設定時顯示空白方塊；一旦設定字型就會自動切換成真正的 Material 圖標。
+用字型版（`MD3.IconFont.Load()`，或用 `MD3.Icons.SetFont(font)` 指定任何 Material Icons 字型）時，`Checkbox` 的勾勾／減號、`Chip` 的關閉按鈕等都會改用 Material 圖標字碼（`check`、`remove`、`close`…全部 2,234 個 Material Icons 名稱，字碼取自官方 `MaterialIcons-Regular.codepoints`，存在 `IconSheet.lua`），純文字字元渲染、可直接套色／縮放，不是 emoji。字型還沒載入前，這些元件會先用簡單的幾何符號（`✓`／`−`／`✕`）代替，避免顯示空白方塊。
 
 字型版需要表裡沒有的圖標時（例如 Google 之後新增的），可以從官方 `MaterialIcons-Regular.codepoints` 查字碼後用 `Icons.Register("name", 0xe000)` 加入；`Icons.CanRender(name)` 可判斷目前能不能畫出該圖標。
 
@@ -482,4 +467,4 @@ Roblox 沒有內建 Material Symbols 字型，所以要顯示「真正的」M3 �
 - M3 規格裡沒有色彩選擇器，`ColorPicker` 是用 M3 的配色與形狀自行組出來的（executor 視窗另有 `Section:AddColorPicker`）。
 - 尚未加入的 Expressive 細項：可伸縮 App bar（medium/large flexible、search app bar）、Slider 的五種尺寸、IconButton 的尺寸/寬度變化、Extended FAB 的三種尺寸、NavigationBar 的水平項目。
 - 陰影用堆疊 Frame 模擬柔邊效果，效果不如向量陰影細緻，但完全不需要外部貼圖資源；若想要更精緻的陰影，可以自行替換 `Elevation.Apply` 的實作改用你上傳的陰影圖。
-- `Button` / `IconButton` / `FAB` / `TopAppBar` / `NavigationBar` 的 `Icon` props 目前吃圖片資產（`rbxassetid://...`），因為每個 Roblox 專案的圖示資源都不同；請把你自己上傳的圖示 ID 傳進去，或改用上面的 `Icons.lua` 文字圖標方案。
+- `Button` / `IconButton` / `FAB` / `TopAppBar` / `NavigationBar` 的 `Icon` props 吃圖片（`rbxassetid://...`、網址或 workspace 檔案，透過 `MD3.Assets` 載入）；新元件（Menu、List、Tabs、NavigationRail…）的 `Icon` 則直接吃 Material 圖標名稱（例如 `"home"`），圖片也可以。
