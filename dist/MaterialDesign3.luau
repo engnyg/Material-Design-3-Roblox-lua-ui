@@ -787,7 +787,6 @@ local Create = require(Root.Util.Create)
 local Maid = require(Root.Util.Maid)
 local Signal = require(Root.Util.Signal)
 local Theme = require(Root.Core.Theme)
-local Shape = require(Root.Core.Shape)
 local Motion = require(Root.Core.Motion)
 local Common = require(script.Parent.Common)
 local Button = require(script.Parent.Button)
@@ -6031,7 +6030,6 @@ loaders[newNode("NavigationRail", N_Components)] = function(script, require)
 	rail.Changed:Connect(function(index) end)
 	rail:SetExpanded(true)
 ]]
-local TweenService = game:GetService("TweenService")
 
 local Root = script.Parent.Parent
 local Create = require(Root.Util.Create)
@@ -9095,7 +9093,6 @@ loaders[newNode("Tabs", N_Components)] = function(script, require)
 	})
 	tabs.Changed:Connect(function(index) end)
 ]]
-local TweenService = game:GetService("TweenService")
 
 local Root = script.Parent.Parent
 local Create = require(Root.Util.Create)

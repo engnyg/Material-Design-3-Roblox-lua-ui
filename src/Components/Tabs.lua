@@ -12,7 +12,6 @@
 	})
 	tabs.Changed:Connect(function(index) end)
 ]]
-local TweenService = game:GetService("TweenService")
 
 local Root = script.Parent.Parent
 local Create = require(Root.Util.Create)
