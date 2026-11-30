@@ -114,6 +114,55 @@ poke(fab.Instance)
 
 local card = MD3.Card.new({ Interactive = true, Parent = screen })
 poke(card.Instance)
+do -- the card lays out its children: the press overlay must stay out of that
+	local overlay = card.Instance:FindFirstChild("Overlay")
+	local touch = overlay and overlay:FindFirstChild("Touch")
+	check(overlay ~= nil and overlay.ClassName == "Folder" and touch ~= nil, "Card's press overlay should sit in a Folder")
+	check(card.Instance:FindFirstChild("StateLayer") == nil and touch:FindFirstChild("StateLayer") ~= nil, "Card's state layer was put in its UIListLayout")
+	check(card.Instance:FindFirstChild("Ripples") == nil and touch:FindFirstChild("Ripples") ~= nil, "Card's ripples were put in its UIListLayout")
+	check(touch.Position == UDim2.fromOffset(-16, -16) and touch.Size == UDim2.new(1, 32, 1, 32), "Card's overlay should undo the card's padding")
+end
+
+do -- Ripples: clipped to the surface's shape, placed in fractions of its size
+	local surface = Instance.new("TextButton")
+	surface.AbsolutePosition = Vector2.new(100, 100)
+	surface.AbsoluteSize = Vector2.new(200, 50)
+	MD3.Shape.Corner(MD3.Shape.Full, surface)
+	surface.Parent = screen
+	local function ripplesOn()
+		local group = surface:FindFirstChild("Ripples")
+		local list = {}
+		for _, child in (group and group:GetChildren() or {}) do
+			if child.Name == "Ripple" then
+				table.insert(list, child)
+			end
+		end
+		return list, group
+	end
+
+	MD3.Ripple.Emit(surface, { UserInputType = Enum.UserInputType.MouseButton1, Position = Vector3.new(150, 110, 0) }, Color3.new(1, 1, 1))
+	local list, group = ripplesOn()
+	check(#list == 1 and surface:FindFirstChild("Ripple") == nil, "ripples should be drawn in a clipping group")
+	check(group.ClassName == "CanvasGroup", "the ripple group should be a CanvasGroup (clips to rounded corners)")
+	local corner = group:FindFirstChildOfClass("UICorner")
+	check(corner ~= nil and corner.CornerRadius.Scale == 1 and corner.CornerRadius.Offset == 0, "the ripple group should copy the surface's corners")
+	local circle = list[1]
+	-- (50, 10) into a 200 x 50 surface; the far corner is (150, 40) away.
+	check(circle.Position == UDim2.fromScale(0.25, 0.2), "a ripple should start at the press point, in fractions of the surface (UIScale-proof)")
+	local scale = 2 * math.sqrt(150 * 150 + 40 * 40) / 200
+	check(math.abs(circle.Size.X.Scale - scale) < 1e-9 and circle.Size.X.Offset == 0 and circle.SizeConstraint == Enum.SizeConstraint.RelativeXX,
+		"a ripple should grow round to the furthest corner")
+
+	MD3.Ripple.Emit(surface, Vector2.new(120, 120), Color3.new(1, 1, 1)) -- a bare position still works
+	local again, sameGroup = ripplesOn()
+	check(#again == 2 and sameGroup == group, "overlapping ripples should share the group")
+	flushTweens()
+	check(surface:FindFirstChild("Ripples") == nil, "the ripple group should go away with its last ripple")
+
+	MD3.Ripple.Emit(surface, { UserInputType = Enum.UserInputType.Touch, Position = Vector3.new(150, 110, 0) }, Color3.new(1, 1, 1))
+	check(surface:FindFirstChild("Ripples") == nil, "a touch ripple should wait out the tap timeout (it may be a scroll)")
+	surface:Destroy()
+end
 
 local switch = MD3.Switch.new({ Parent = screen })
 poke(switch.Instance)
@@ -619,8 +668,9 @@ do -- Opening the color picker: animated, header-only press feedback
 		rowFrame.Activated:Fire()
 	end
 	local function ripples()
+		local group = touch:FindFirstChild("Ripples")
 		local n = 0
-		for _, child in touch:GetChildren() do
+		for _, child in (group and group:GetChildren() or {}) do
 			if child.Name == "Ripple" then
 				n += 1
 			end
@@ -645,7 +695,7 @@ do -- Opening the color picker: animated, header-only press feedback
 	flushTweens()
 	check(panel.Visible and rowHeight() == 236, "the picker should stay open")
 
-	local ripplesBefore = ripples() -- the mock never runs the ripple's fade-out delay
+	local ripplesBefore = ripples()
 	tap(100) -- inside the open picker, below the header
 	check(plainPicker.Expanded, "a tap inside the open picker should not close it")
 	check(ripples() == ripplesBefore, "no ripple over the open picker")

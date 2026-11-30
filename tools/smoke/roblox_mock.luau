@@ -451,6 +451,10 @@ typeof = function(value)
 		end
 	elseif type(value) == "table" and getmetatable(value) == InstanceMeta then
 		return "Instance"
+	elseif type(value) == "table" and getmetatable(value) == Vector2Meta then
+		return "Vector2"
+	elseif type(value) == "table" and getmetatable(value) == Vector3Meta then
+		return "Vector3"
 	end
 	return nativeTypeof(value)
 end

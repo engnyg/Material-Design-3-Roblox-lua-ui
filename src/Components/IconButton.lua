@@ -137,7 +137,7 @@ function IconButton:_bindInput()
 		end
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 			self._stateLayer:SetState("Pressed", true)
-			Ripple.Emit(button, input.Position, colorsFor(self._theme, self._variant, self._selected, false).icon)
+			Ripple.Emit(button, input, colorsFor(self._theme, self._variant, self._selected, false).icon)
 		end
 	end))
 	self._maid:GiveTask(button.InputEnded:Connect(function(input)

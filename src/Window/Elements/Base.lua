@@ -193,7 +193,7 @@ function Base.Row(element, props, opts)
 	if frame:IsA("TextButton") then
 		frame.AutoButtonColor = false
 		frame.Text = ""
-		frame.ClipsDescendants = true -- keeps ripples inside the rounded row
+		frame.ClipsDescendants = true -- clips what slides in under the header (color picker)
 	end
 	Shape.Corner(Shape.Medium, frame)
 	themer:Bind(frame, { BackgroundColor3 = "SurfaceContainerHigh" })
@@ -380,7 +380,7 @@ function Base.Interactive(element, button: GuiButton, role: string?, opts)
 	element._maid:GiveTask(button.InputBegan:Connect(function(input)
 		if isPress(input) and onSurface(input) then
 			layer:SetState("Pressed", true)
-			Ripple.Emit(surface, input.Position, theme.Colors[role or "OnSurface"])
+			Ripple.Emit(surface, input, theme.Colors[role or "OnSurface"])
 		end
 	end))
 	element._maid:GiveTask(button.InputEnded:Connect(function(input)

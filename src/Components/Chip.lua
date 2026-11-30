@@ -189,7 +189,7 @@ function Chip:_bindInput()
 	self._maid:GiveTask(chip.InputBegan:Connect(function(input)
 		if not self._disabled and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
 			self._stateLayer:SetState("Pressed", true)
-			Ripple.Emit(chip, input.Position, self._theme.Colors.OnSurfaceVariant)
+			Ripple.Emit(chip, input, self._theme.Colors.OnSurfaceVariant)
 		end
 	end))
 	self._maid:GiveTask(chip.InputEnded:Connect(function(input)
