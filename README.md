@@ -293,8 +293,8 @@ tab:SetIconColor(nil) -- 分頁圖標改回跟著主題
 - **完整的 M3 色彩系統**：從單一種子色（seed color）自動生成 Primary / Secondary / Tertiary / Neutral / Error 色調盤，並依此組出淺色／深色兩套完整的 color role（`Primary`、`OnPrimaryContainer`、`SurfaceContainerHigh`…等），呼應 Material You 的動態配色概念。
   - 說明：色彩生成使用 HSL 近似取代 Google 官方的 HCT/CAM16 色彩空間，外觀已相當接近 M3，但不是逐位元對照的官方演算法。
 - **即時換色 / 換主題**：呼叫 `theme:SetSeedColor(...)` 或 `theme:SetMode("Dark")` 後，所有已建立的元件都會透過 `Theme.Changed` 訊號自動重新上色，不需重建 UI。
-- **M3 設計 token**：Typography 字級表、Shape 圓角尺度、Motion 動效時長/曲線、Elevation 陰影與 State Layer（hover/press/focus 疊層）、Ripple 水波紋，通通內建。
-- **16 個常用元件**：Button、IconButton、FAB、Card、Switch、Checkbox、RadioButton、Slider、TextField、Chip、Dialog、Snackbar、TopAppBar、NavigationBar、ProgressIndicator（線性／環形）、Divider。
+- **M3 設計 token（含 M3 Expressive）**：Typography 30 種字級（15 種基本 + 15 種 Emphasized）、Shape 10 級圓角（含 LargeIncreased / ExtraLargeIncreased / ExtraExtraLarge）、Motion 動效時長 + 6 種 Expressive 彈簧（`Motion.Animate` 彈簧動畫器）、Elevation 陰影與 State Layer（hover/press/focus 疊層）、Ripple 水波紋，通通內建；數值取自官方 [material-web](https://github.com/material-components/material-web) 的 token 與 [material-components-android](https://github.com/material-components/material-components-android)。
+- **36 個元件，涵蓋 m3.material.io 元件清單**：Button（含 Expressive 五種尺寸、Round/Square、Toggle）、ButtonGroup、SplitButton、SegmentedButton、IconButton、FAB、FABMenu、Card、Switch、Checkbox、RadioButton、Slider、TextField、Search、Chip、Menu、List、Tabs、Dialog、BottomSheet、SideSheet、Snackbar、Tooltip、Badge、TopAppBar、Toolbar、NavigationBar、NavigationRail、NavigationDrawer、ProgressIndicator（線性／環形，含 Expressive 波浪版）、LoadingIndicator、DatePicker、TimePicker、ColorPicker（內嵌或對話框）、Carousel、Divider。
 - **無外部資源依賴**：陰影、水波紋、進度指示器都是用純 Frame / UIStroke / UIGradient 動態畫出來的，不需要上傳任何圖片資產就能運作。
 
 ## 安裝
@@ -320,7 +320,7 @@ python3 tools/bundle.py                 # 產生 dist/MaterialDesign3.luau
 python3 tools/smoke/run.py              # 需要 luau CLI，可用 LUAU=/path/to/luau 指定
 ```
 
-冒煙測試會用 `loadstring` 載入打包檔（跟 executor 載入同一條路徑），在模擬的 Roblox API 與模擬的 executor 檔案系統上建立並操作全部 16 個元件、executor 視窗的每一種元件、設定檔存讀、切換鍵、重複建立視窗的替換，再切換主題。
+冒煙測試會用 `loadstring` 載入打包檔（跟 executor 載入同一條路徑），在模擬的 Roblox API 與模擬的 executor 檔案系統上建立並操作全部 36 個元件、executor 視窗的每一種元件、設定檔存讀、切換鍵、重複建立視窗的替換，再切換主題。
 
 ## 單獨使用元件（Studio / 自己的遊戲）
 
@@ -350,21 +350,41 @@ end)
 
 | 元件 | 檔案 | 重點 Props |
 | --- | --- | --- |
-| Button | `Components/Button.lua` | `Variant`（Filled/Tonal/Outlined/Text/Elevated）、`Icon`、`Disabled` |
+| Button | `Components/Button.lua` | `Variant`（Filled/Tonal/Outlined/Text/Elevated）、`Icon`、`Disabled`；Expressive：`Size`（XSmall/Small/Medium/Large/XLarge）、`Shape`（Round/Square）、`Toggle` / `Selected`（按下與選取時圓角會形變） |
+| ButtonGroup | `Components/ButtonGroup.lua` | `Buttons`、`Connected`（相連：內側小圓角、選取時變全圓）、`Selection`（`"Single"`/`"Multi"`）、`Size`、`Variant`；標準群組按下的按鈕會變寬 15%、鄰居讓位 |
+| SplitButton | `Components/SplitButton.lua` | `Text`、`Items`（選單項目）、`Variant`、`Size`；`.Activated`（主動作）、`.MenuSelected` |
+| SegmentedButton | `Components/SegmentedButton.lua` | `Segments`、`Selected`、`Multi` |
 | IconButton | `Components/IconButton.lua` | `Variant`（Standard/Filled/Tonal/Outlined）、`Toggleable`、`Selected` |
 | FAB | `Components/FAB.lua` | `Size`（Small/Standard/Large）、`Extended`、`Color` |
+| FABMenu | `Components/FABMenu.lua` | `Icon`、`Items`、`Color`（Primary/Secondary/Tertiary）；開啟時 FAB 變成圓形關閉鈕 |
 | Card | `Components/Card.lua` | `Variant`（Elevated/Filled/Outlined）、`Interactive` |
 | Switch | `Components/Switch.lua` | `Value`、`Disabled` |
 | Checkbox | `Components/Checkbox.lua` | `Value`（`true`/`false`/`"Indeterminate"`） |
 | RadioButton | `Components/RadioButton.lua` | 單顆用 `.new`，一組互斥選項用 `RadioButton.Group(options, initial, parent, theme)` |
 | Slider | `Components/Slider.lua` | `Min`、`Max`、`Step`、`Value` |
 | TextField | `Components/TextField.lua` | `Variant`（Outlined/Filled）、`Label`、`SupportingText`、`Error` |
+| Search | `Components/Search.lua` | `Placeholder`、`LeadingIcon`、`TrailingIcons`、`Suggestions`（陣列或 `function(query)`）；`.Changed`、`.Submitted`、`.SuggestionChosen` |
 | Chip | `Components/Chip.lua` | `Variant`（Assist/Filter/Input/Suggestion）、`Removable` |
+| Menu | `Components/Menu.lua` | `Items`（`Text`/`Icon`/`Trailing`/`Supporting`/`Selected`/`Disabled`，`"-"` 分隔線，`{ Section = "..." }`）、`Variant`（Standard/Vibrant）；`:Open(anchor 或 Vector2)` |
+| List | `Components/List.lua` | `:AddItem{ Headline, Supporting, Overline, Leading = { Icon/Avatar/Image } 或任何元件, Trailing = 文字或任何元件, Callback }`、`Selectable`、`Dividers` |
+| Tabs | `Components/Tabs.lua` | `Tabs`（`Text`/`Icon`/`Badge`）、`Variant`（Primary/Secondary）、`Scrollable`、`Selected` |
 | Dialog | `Components/Dialog.lua` | `Title`、`Text`、`Actions`（陣列，每項含 `Text`/`Variant`/`OnActivated`） |
+| BottomSheet | `Components/BottomSheet.lua` | `Modal`、`DragHandle`（往下拖可關閉）；內容放進 `.Content`，`:Show()` / `:Hide()` |
+| SideSheet | `Components/SideSheet.lua` | `Title`、`Modal`、`Width`、`Back`、`Actions`；內容放進 `.Content` |
 | Snackbar | `Components/Snackbar.lua` | `:Show(message, action?, duration?)` |
+| Tooltip | `Components/Tooltip.lua` | `Target`、`Text`；Rich：`Title`、`Actions`（滑鼠停留或長按顯示） |
+| Badge | `Components/Badge.lua` | `Parent`（圖標）、`Value`（`nil` 小圓點／數字，超過 `Max` 顯示 `999+`） |
 | TopAppBar | `Components/TopAppBar.lua` | `Title`、`NavigationIcon`、`Actions` |
+| Toolbar | `Components/Toolbar.lua` | `Type`（Floating/Docked）、`Color`（Standard/Vibrant）、`Vertical`、`Items`（可 `Toggle`）、`FAB` |
 | NavigationBar | `Components/NavigationBar.lua` | `Destinations`、`Selected` |
-| ProgressIndicator | `Components/ProgressIndicator.lua` | `ProgressIndicator.Linear{...}` / `ProgressIndicator.Circular{...}`，支援 `Value` 或 `Indeterminate` |
+| NavigationRail | `Components/NavigationRail.lua` | `Items`（`Icon`/`Label`/`Badge`）、`Selected`、`Menu`（展開／收合鈕）、`FAB`、`:SetExpanded(bool)` |
+| NavigationDrawer | `Components/NavigationDrawer.lua` | `Title`、`Items`（`Label`/`Icon`/`Badge`、`{ Header = "..." }`、`{ Divider = true }`）、`Modal`；`:Open()` / `:Close()` |
+| ProgressIndicator | `Components/ProgressIndicator.lua` | `ProgressIndicator.Linear{...}` / `ProgressIndicator.Circular{...}`，支援 `Value` 或 `Indeterminate`；`Wavy = true` 為 M3 Expressive 波浪版（波會流動、主條與軌道間隔 4px、尾端停止點），可調 `Thickness`（4 / 8）、`Amplitude`、`Wavelength`、`Speed`，另有 `:SetIndeterminate(bool)` |
+| LoadingIndicator | `Components/LoadingIndicator.lua` | `Contained`、`Size`；`:Start()` / `:Stop()` |
+| DatePicker | `Components/DatePicker.lua` | `Value`（`{ Year, Month, Day }` 或 `os.time()`）、`Range`、`Variant`（Modal/Docked）、`MonthNames` / `WeekdayNames` / `FirstDayOfWeek`；`.Confirmed` |
+| TimePicker | `Components/TimePicker.lua` | `Hour`、`Minute`、`Is24Hour`、`Mode`（Dial/Input）；`.Confirmed(hour, minute)` |
+| ColorPicker | `Components/ColorPicker.lua` | `Value`、`Transparency`（給了就多一條透明度條）、`Swatches`（`true` 用內建色票，或自訂 Color3／HEX 陣列）、`Variant = "Dialog"`（`Title`、`:Show()`、`.Confirmed`，取消會還原）；`.Changed(color, transparency)`、`:SetValue(color, t?)` |
+| Carousel | `Components/Carousel.lua` | `Items`（`Image`/`Label`/`Callback`）、`Layout`（MultiBrowse/Hero/Uncontained）、`Height` |
 | Divider | `Components/Divider.lua` | `Vertical` |
 
 每個元件都遵循同一套慣例：
@@ -375,10 +395,10 @@ end)
 
 ## 核心模組（`src/Core`）
 
-- `Theme.lua`：色彩系統與主題單例，`Theme.new(seed, mode)` 建新主題，`Theme.Default()` 取得共用單例。
-- `Typography.lua`：M3 完整字級表（Display/Headline/Title/Body/Label × Large/Medium/Small），`Typography.Apply(textObject, "TitleLarge")` 一行套用字型/字級/行高。
-- `Shape.lua`：圓角 token（None/ExtraSmall/Small/Medium/Large/ExtraLarge/Full）。
-- `Motion.lua`：M3 動效時長 token 及對應 Roblox `TweenInfo`（Roblox 的 `TweenInfo` 不支援任意貝茲曲線，這裡取最接近的內建 EasingStyle）。
+- `Theme.lua`：色彩系統與主題單例，`Theme.new(seed, mode)` 建新主題，`Theme.Default()` 取得共用單例。除了一般角色，也有不隨深淺模式變化的 `PrimaryFixed` / `PrimaryFixedDim` / `OnPrimaryFixed` / `OnPrimaryFixedVariant`（Secondary、Tertiary 同理）與 `SurfaceTint`。
+- `Typography.lua`：M3 完整字級表（Display/Headline/Title/Body/Label × Large/Medium/Small），`Typography.Apply(textObject, "TitleLarge")` 一行套用字型/字級/行高；Expressive 強調樣式用 `"TitleLargeEmphasized"` 或 `Typography.Apply(obj, "TitleLarge", true)`。
+- `Shape.lua`：圓角 token（None/ExtraSmall/Small/Medium/Large/LargeIncreased/ExtraLarge/ExtraLargeIncreased/ExtraExtraLarge/Full）。`Shape.Sided(host, startRadius, endRadius)` 做出兩端圓角不同的表面（UICorner 只能四角一樣），用在相連按鈕群組與分割按鈕。
+- `Motion.lua`：M3 動效時長 token（Short1 – ExtraLong4）及對應 Roblox `TweenInfo`（Roblox 的 `TweenInfo` 不支援任意貝茲曲線，這裡取最接近的內建 EasingStyle）；`Motion.Spring` 是 M3 Expressive 的 6 種彈簧（Fast/Default/Slow × Spatial/Effects），`Motion.Animate(instance, goals, spring)` 用真正的彈簧物理跑動畫（數字、UDim2、UDim、Vector2、Color3）。
 - `Elevation.lua`：用多層半透明圓角 Frame 疊出來的柔和陰影，不需圖片素材；會自動跟著目標元件的位置/大小同步。
 - `StateLayer.lua` / `Ripple.lua`：hover/press/focus 疊層與水波紋回饋。
 - `Icons.lua`：Material 平面圖標系統，見下方「圖標（不用 emoji）」。
@@ -448,6 +468,10 @@ Roblox 沒有內建 Material Symbols 字型，所以要顯示「真正的」M3 �
 ## 已知取捨
 
 - 色彩生成用 HSL 近似 HCT，色階曲線與官方 Material Theme Builder 不會 100% 一致，但保留了 M3 的分層邏輯（13 級色調、container/on-container 配對等）。
-- 陰影（`Elevation`）是放在元件旁邊的兄弟節點，所以如果父層有 `UIListLayout`，陰影也會被排版而佔位；目前 executor 視窗只在不受排版影響的地方（主視窗、對話框）使用陰影。
+- 陰影（`Elevation`）是放在元件旁邊的兄弟節點；父層有 `UIListLayout` 等排版時，陰影會改放進 `_MD3Shadows` Folder 並依實際位置對齊，不會被排版佔位。
+- Roblox 無法變形多邊形，`LoadingIndicator` 用兩個互轉 45° 的圓角方塊近似 M3 的形變（星形 ↔ 圓形）；`Carousel` 的 keyline 是簡化版（靠左對齊、捲到底時最後一項停在大尺寸位置），沒有官方的 snap 與末端 keyline 轉換。
+- 波浪進度條沒辦法畫真正的曲線，是用一串旋轉的膠囊形 Frame 拼成正弦波、每幀更新位置；一條 300px 的進度條約 75 個 Frame，同時大量使用時要留意效能。
+- M3 規格裡沒有色彩選擇器，`ColorPicker` 是用 M3 的配色與形狀自行組出來的（executor 視窗另有 `Section:AddColorPicker`）。
+- 尚未加入的 Expressive 細項：可伸縮 App bar（medium/large flexible、search app bar）、Slider 的五種尺寸、IconButton 的尺寸/寬度變化、Extended FAB 的三種尺寸、NavigationBar 的水平項目。
 - 陰影用堆疊 Frame 模擬柔邊效果，效果不如向量陰影細緻，但完全不需要外部貼圖資源；若想要更精緻的陰影，可以自行替換 `Elevation.Apply` 的實作改用你上傳的陰影圖。
 - `Button` / `IconButton` / `FAB` / `TopAppBar` / `NavigationBar` 的 `Icon` props 目前吃圖片資產（`rbxassetid://...`），因為每個 Roblox 專案的圖示資源都不同；請把你自己上傳的圖示 ID 傳進去，或改用上面的 `Icons.lua` 文字圖標方案。

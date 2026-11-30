@@ -323,6 +323,7 @@ function Instance.new(className)
 			Visible = true, -- GuiObjects are visible by default in Roblox
 			AbsolutePosition = Vector2.new(0, 0),
 			AbsoluteSize = Vector2.new(100, 40),
+			AutomaticSize = Enum.AutomaticSize.None,
 			Text = "",
 		},
 		_children = {},
@@ -451,6 +452,10 @@ typeof = function(value)
 		end
 	elseif type(value) == "table" and getmetatable(value) == InstanceMeta then
 		return "Instance"
+	elseif type(value) == "table" and getmetatable(value) == Vector2Meta then
+		return "Vector2"
+	elseif type(value) == "table" and getmetatable(value) == Vector3Meta then
+		return "Vector3"
 	end
 	return nativeTypeof(value)
 end

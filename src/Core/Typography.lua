@@ -3,6 +3,7 @@ local Typography = {}
 
 local REGULAR = Font.fromEnum(Enum.Font.Gotham)
 local MEDIUM = Font.fromEnum(Enum.Font.GothamMedium)
+local BOLD = Font.fromEnum(Enum.Font.GothamBold)
 
 -- size = TextSize (px), lineHeight = TextSize multiplier Roblox understands (LineHeight prop, 0-2 scale-ish "relative")
 local SCALE = {
@@ -27,11 +28,23 @@ local SCALE = {
 	LabelSmall = { size = 11, lineHeight = 1.45, font = MEDIUM },
 }
 
+-- M3 Expressive "emphasized" styles: the same scale one weight step up
+-- (medium for display / headline / title large / body, bold for the rest),
+-- for selected items, primary actions and editorial headlines.
+-- Named "<Role>Emphasized", e.g. "LabelLargeEmphasized".
+local EMPHASIZED_BOLD = { TitleMedium = true, TitleSmall = true, LabelLarge = true, LabelMedium = true, LabelSmall = true }
+for _, role in { "DisplayLarge", "DisplayMedium", "DisplaySmall", "HeadlineLarge", "HeadlineMedium", "HeadlineSmall",
+	"TitleLarge", "TitleMedium", "TitleSmall", "BodyLarge", "BodyMedium", "BodySmall", "LabelLarge", "LabelMedium", "LabelSmall" } do
+	local base = SCALE[role]
+	SCALE[role .. "Emphasized"] = { size = base.size, lineHeight = base.lineHeight, font = EMPHASIZED_BOLD[role] and BOLD or MEDIUM }
+end
+
 Typography.Scale = SCALE
 
 -- Applies a type-scale role onto a TextLabel/TextButton/TextBox.
-function Typography.Apply(textObject: TextLabel | TextButton | TextBox, role: string)
-	local style = SCALE[role]
+-- `emphasized` picks the role's emphasized style (same as "<Role>Emphasized").
+function Typography.Apply(textObject: TextLabel | TextButton | TextBox, role: string, emphasized: boolean?)
+	local style = SCALE[if emphasized and not string.find(role, "Emphasized$") then role .. "Emphasized" else role]
 	assert(style, `Unknown typography role "{role}"`)
 	textObject.FontFace = style.font
 	textObject.TextSize = style.size

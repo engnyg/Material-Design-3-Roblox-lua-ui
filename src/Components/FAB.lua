@@ -152,7 +152,7 @@ function FAB:_bindInput()
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 			self._stateLayer:SetState("Pressed", true)
 			local onContainer = self._theme.Colors["On" .. self._color] or self._theme.Colors.OnPrimaryContainer
-			Ripple.Emit(button, input.Position, onContainer)
+			Ripple.Emit(button, input, onContainer)
 		end
 	end))
 	self._maid:GiveTask(button.InputEnded:Connect(function(input)

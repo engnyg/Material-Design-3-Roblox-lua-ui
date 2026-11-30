@@ -224,3 +224,95 @@ fab.Instance.Position = UDim2.new(1, -16, 1, -96)
 fab.Activated:Connect(function()
 	snackbar:Show("FAB pressed")
 end)
+
+--== More M3 components (Expressive included) ==--
+local more = MD3.Card.new({ Variant = "Filled", Size = UDim2.new(1, 0, 0, 0), Parent = scroll })
+more.Instance.AutomaticSize = Enum.AutomaticSize.Y
+more.Instance.LayoutOrder = 7
+
+local tabs = MD3.Tabs.new({ Tabs = { { Text = "Overview" }, { Text = "Specs" }, { Text = "Reviews", Badge = 3 } }, Parent = more.Instance })
+tabs.Changed:Connect(function(index)
+	snackbar:Show(`Tab {index}`)
+end)
+
+local group = MD3.ButtonGroup.new({
+	Buttons = { { Text = "Day" }, { Text = "Week" }, { Text = "Month" } },
+	Connected = true,
+	Selection = "Single",
+	Selected = 1,
+	Parent = more.Instance,
+})
+group.Changed:Connect(function(index)
+	snackbar:Show(`Range {index}`)
+end)
+
+local split = MD3.SplitButton.new({ Text = "Save", Items = { { Text = "Save as..." }, { Text = "Save a copy" } }, Parent = more.Instance })
+split.Activated:Connect(function()
+	snackbar:Show("Saved")
+end)
+
+MD3.SegmentedButton.new({ Segments = { { Text = "Light" }, { Text = "Auto" }, { Text = "Dark" } }, Selected = 2, Parent = more.Instance })
+
+local search = MD3.Search.new({ Placeholder = "Search settings", Suggestions = { "Wi-Fi", "Bluetooth", "Battery", "Display" }, Parent = more.Instance })
+search.SuggestionChosen:Connect(function(text)
+	snackbar:Show(`Picked {text}`)
+end)
+
+local list = MD3.List.new({ Parent = more.Instance, Background = false })
+list:AddItem({ Headline = "Wi-Fi", Supporting = "Connected", Leading = { Icon = "wifi" }, Trailing = MD3.Switch.new({ Value = true }) })
+list:AddItem({ Headline = "Alice", Supporting = "Sent you a message", Leading = { Avatar = "Alice" }, Trailing = "12:30", Callback = function() end })
+
+local menu = MD3.Menu.new({ Items = { { Text = "Edit", Icon = "edit" }, { Text = "Share", Icon = "share" }, "-", { Text = "Delete", Icon = "delete" } } })
+local menuButton = MD3.Button.new({ Text = "Open menu", Variant = "Tonal", Parent = more.Instance })
+menuButton.Activated:Connect(function()
+	menu:Open(menuButton.Instance)
+end)
+MD3.Tooltip.new({ Target = menuButton.Instance, Text = "Shows a menu" })
+
+local datePicker = MD3.DatePicker.new({ Parent = screenGui })
+local timePicker = MD3.TimePicker.new({ Hour = 9, Minute = 30, Parent = screenGui })
+local dateButton = MD3.Button.new({ Text = "Pick a date", Variant = "Outlined", Parent = more.Instance })
+dateButton.Activated:Connect(function()
+	datePicker:Show()
+end)
+datePicker.Confirmed:Connect(function(date)
+	snackbar:Show(`{date.Year}-{date.Month}-{date.Day}`)
+end)
+local timeButton = MD3.Button.new({ Text = "Pick a time", Variant = "Outlined", Parent = more.Instance })
+timeButton.Activated:Connect(function()
+	timePicker:Show()
+end)
+
+local sheet = MD3.BottomSheet.new({ Parent = screenGui })
+local sheetText = Instance.new("TextLabel")
+sheetText.BackgroundTransparency = 1
+sheetText.Size = UDim2.new(1, 0, 0, 48)
+sheetText.Text = "Drag the handle down to close"
+MD3.Typography.Apply(sheetText, "BodyLarge")
+sheetText.TextColor3 = theme.Colors.OnSurface
+sheetText.Parent = sheet.Content
+local sheetButton = MD3.Button.new({ Text = "Bottom sheet", Variant = "Text", Parent = more.Instance })
+sheetButton.Activated:Connect(function()
+	sheet:Show()
+end)
+
+MD3.LoadingIndicator.new({ Contained = true, Parent = more.Instance })
+local wavy = MD3.ProgressIndicator.Linear({ Wavy = true, Value = 0.6, Parent = more.Instance })
+MD3.ProgressIndicator.Circular({ Wavy = true, Indeterminate = true, Parent = more.Instance })
+
+local colorDialog = MD3.ColorPicker.new({ Variant = "Dialog", Title = "Theme color", Value = theme.Seed, Swatches = true, Parent = screenGui })
+colorDialog.Confirmed:Connect(function(color)
+	theme:SetSeedColor(color)
+	wavy:SetValue(math.random())
+end)
+local colorButton = MD3.Button.new({ Text = "Theme color", Variant = "Tonal", Parent = more.Instance })
+colorButton.Activated:Connect(function()
+	colorDialog:Show()
+end)
+
+MD3.FABMenu.new({
+	Icon = "add",
+	Items = { { Text = "New message", Icon = "chat" }, { Text = "New call", Icon = "call" } },
+	Position = UDim2.new(1, -16, 1, -176),
+	Parent = screenGui,
+})

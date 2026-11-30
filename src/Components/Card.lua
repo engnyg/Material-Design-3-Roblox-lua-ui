@@ -22,6 +22,8 @@ local Elevation = require(Root.Core.Elevation)
 local Card = {}
 Card.__index = Card
 
+local PADDING = 16
+
 local function colorsFor(theme, variant)
 	local c = theme.Colors
 	if variant == "Filled" then
@@ -64,10 +66,10 @@ function Card.new(props)
 	self._stroke = stroke
 
 	Create("UIPadding") {
-		PaddingTop = UDim.new(0, 16),
-		PaddingBottom = UDim.new(0, 16),
-		PaddingLeft = UDim.new(0, 16),
-		PaddingRight = UDim.new(0, 16),
+		PaddingTop = UDim.new(0, PADDING),
+		PaddingBottom = UDim.new(0, PADDING),
+		PaddingLeft = UDim.new(0, PADDING),
+		PaddingRight = UDim.new(0, PADDING),
 		Parent = card,
 	}
 
@@ -83,7 +85,22 @@ function Card.new(props)
 	self.Instance = card
 
 	if self._interactive then
-		self._stateLayer = StateLayer.new(card, Color3.new(1, 1, 1), Shape.Medium)
+		-- The state layer and ripples cover the whole card, but the card pads
+		-- and lays out its own children: as direct children they were pulled
+		-- into the list (the ripple never showed where it was pressed). In a
+		-- Folder they still draw with the card but the UIListLayout skips
+		-- them; the offsets undo the padding.
+		local touch = Create("Frame") {
+			Name = "Touch",
+			BackgroundTransparency = 1,
+			Position = UDim2.fromOffset(-PADDING, -PADDING),
+			Size = UDim2.new(1, PADDING * 2, 1, PADDING * 2),
+			ZIndex = card.ZIndex + 1,
+			[1] = Shape.Corner(Shape.Medium),
+			Parent = Create("Folder") { Name = "Overlay", Parent = card },
+		}
+		self._touch = touch
+		self._stateLayer = StateLayer.new(touch, Color3.new(1, 1, 1), Shape.Medium)
 		self:_bindInput()
 	end
 
@@ -132,7 +149,7 @@ function Card:_bindInput()
 	self._maid:GiveTask(card.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 			self._stateLayer:SetState("Pressed", true)
-			Ripple.Emit(card, input.Position, self._theme.Colors.OnSurface)
+			Ripple.Emit(self._touch, input, self._theme.Colors.OnSurface)
 		end
 	end))
 	self._maid:GiveTask(card.InputEnded:Connect(function(input)

@@ -20,7 +20,7 @@ local function buildPalettes(seed: Color3)
 	}
 end
 
-local function buildScheme(p, isDark: boolean)
+local function buildBaseScheme(p, isDark: boolean)
 	local N, NV = p.Neutral, p.NeutralVariant
 
 	if isDark then
@@ -116,6 +116,22 @@ local function buildScheme(p, isDark: boolean)
 		SurfaceContainerHigh = N:Tone(92),
 		SurfaceContainerHighest = N:Tone(90),
 	}
+end
+
+-- The base scheme plus the roles that read the same in light and dark:
+-- the "fixed" accents (PrimaryFixed etc., for surfaces that must not flip
+-- with the mode) and SurfaceTint.
+local function buildScheme(p, isDark: boolean)
+	local scheme = buildBaseScheme(p, isDark)
+	for _, name in { "Primary", "Secondary", "Tertiary" } do
+		local palette = p[name]
+		scheme[name .. "Fixed"] = palette:Tone(90)
+		scheme[name .. "FixedDim"] = palette:Tone(80)
+		scheme["On" .. name .. "Fixed"] = palette:Tone(10)
+		scheme["On" .. name .. "FixedVariant"] = palette:Tone(30)
+	end
+	scheme.SurfaceTint = scheme.Primary
+	return scheme
 end
 
 -- Roles whose "On" color (text/icons drawn on top) is recomputed for
