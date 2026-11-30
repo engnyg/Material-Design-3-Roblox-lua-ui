@@ -385,7 +385,7 @@ end)
 | NavigationBar | `Components/NavigationBar.lua` | `Destinations`（`Icon`/`Label`/`Badge`）、`Selected`；`Expressive = true`（64 px）、`Layout = "Horizontal"`（水平項目） |
 | NavigationRail | `Components/NavigationRail.lua` | `Items`（`Icon`/`Label`/`Badge`）、`Selected`、`Menu`（展開／收合鈕）、`FAB`、`:SetExpanded(bool)` |
 | NavigationDrawer | `Components/NavigationDrawer.lua` | `Title`、`Items`（`Label`/`Icon`/`Badge`、`{ Header = "..." }`、`{ Divider = true }`）、`Modal`；`:Open()` / `:Close()` |
-| ProgressIndicator | `Components/ProgressIndicator.lua` | `ProgressIndicator.Linear{...}` / `ProgressIndicator.Circular{...}`，支援 `Value` 或 `Indeterminate`；`Wavy = true` 為 M3 Expressive 波浪版（波會流動、主條與軌道間隔 4px、尾端停止點），可調 `Thickness`（4 / 8）、`Amplitude`、`Wavelength`、`Speed`，另有 `:SetIndeterminate(bool)` |
+| ProgressIndicator | `Components/ProgressIndicator.lua` | `ProgressIndicator.Linear{...}` / `ProgressIndicator.Circular{...}`，支援 `Value` 或 `Indeterminate`；`Wavy = true` 為 M3 Expressive 波浪版（波會流動、主條與軌道間隔 4px、尾端停止點），可調 `Thickness`（4 / 8）、`Amplitude`、`Wavelength`、`Speed`、`ZIndex`；`Color` / `TrackColor`（Color3 或主題角色名，`:SetColors()`）、`Transparency`（整條一起淡出，`:SetTransparency()`）、`Waving = false`（攤平成直線並停止流動，例如音樂暫停，`:SetWaving()`），另有 `:SetIndeterminate(bool)` |
 | LoadingIndicator | `Components/LoadingIndicator.lua` | `Contained`、`Size`；`:Start()` / `:Stop()` |
 | DatePicker | `Components/DatePicker.lua` | `Value`（`{ Year, Month, Day }` 或 `os.time()`）、`Range`、`Variant`（Modal/Docked）、`MonthNames` / `WeekdayNames` / `FirstDayOfWeek`；`.Confirmed` |
 | TimePicker | `Components/TimePicker.lua` | `Hour`、`Minute`、`Is24Hour`、`Mode`（Dial/Input）；`.Confirmed(hour, minute)` |

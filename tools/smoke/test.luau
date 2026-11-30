@@ -598,6 +598,75 @@ do -- Wavy progress indicators (M3 Expressive)
 	check(strokes(linear) >= 2, "indeterminate wavy linear sweeps a wave")
 	linear:Destroy()
 
+	-- Colors, fading, flattening (what a HUD health / media bar needs).
+	local function allStrokes(indicator)
+		local list = {}
+		for _, d in indicator.Instance:GetDescendants() do
+			if d.Name == "Stroke" and d.Visible then
+				table.insert(list, d)
+			end
+		end
+		return list
+	end
+	local red, grey = Color3.fromRGB(255, 0, 0), Color3.fromRGB(60, 60, 60)
+	local custom = MD3.ProgressIndicator.Linear({ Wavy = true, Value = 0.5, Color = red, TrackColor = grey, ZIndex = 6, Parent = screen })
+	local reds, greys = 0, 0
+	for _, stroke in allStrokes(custom) do
+		if stroke.BackgroundColor3 == red then reds += 1 elseif stroke.BackgroundColor3 == grey then greys += 1 end
+		check(stroke.ZIndex >= 7, "wavy ZIndex: strokes draw above the indicator's ZIndex")
+	end
+	check(reds > 5 and greys == 1, "wavy Color / TrackColor (wave + stop dot red, track grey)")
+	custom:SetColors("Tertiary", nil)
+	local tertiary = 0
+	for _, stroke in allStrokes(custom) do
+		if stroke.BackgroundColor3 == MD3.Theme.Default().Colors.Tertiary then tertiary += 1 end
+	end
+	check(tertiary > 5, "wavy SetColors takes theme role names")
+
+	custom:SetTransparency(0.4)
+	local layer = custom.Instance:FindFirstChild("Fade")
+	check(layer and layer.ClassName == "CanvasGroup" and layer.GroupTransparency == 0.4, "wavy SetTransparency fades one CanvasGroup")
+	local inLayer = true
+	for _, stroke in allStrokes(custom) do
+		inLayer = inLayer and stroke.Parent == layer and stroke.BackgroundTransparency == 0
+	end
+	check(inLayer and #allStrokes(custom) > 5, "faded strokes live in the layer and stay solid (no darker joints)")
+	custom:SetTransparency(0)
+	local backOnRoot = true
+	for _, stroke in allStrokes(custom) do
+		backOnRoot = backOnRoot and stroke.Parent == custom.Instance
+	end
+	check(backOnRoot and custom:GetTransparency() == 0, "at transparency 0 the strokes leave the CanvasGroup (crisp)")
+	custom:SetTransparency(0.7)
+	check(layer.GroupTransparency == 0.7 and allStrokes(custom)[1].Parent == layer, "fading again reuses the layer")
+
+	local function flat(indicator)
+		for _, stroke in allStrokes(indicator) do
+			if math.abs(stroke.Rotation) > 0.01 then
+				return false
+			end
+		end
+		return true
+	end
+	local paused = MD3.ProgressIndicator.Linear({ Wavy = true, Value = 0.5, Waving = false, Parent = screen })
+	check(flat(paused), "Waving = false draws a straight line")
+	local still = {}
+	for _, stroke in allStrokes(paused) do still[stroke] = stroke.Position end
+	heartbeat:Fire(1 / 60)
+	local unmoved = true
+	for stroke, position in still do unmoved = unmoved and stroke.Position == position end
+	check(unmoved, "a flat wave doesn't travel")
+	paused:SetWaving(true)
+	for _ = 1, 30 do heartbeat:Fire(1 / 60) end
+	check(not flat(paused), "SetWaving(true) brings the wave back")
+	paused:SetWaving(false)
+	for _ = 1, 90 do heartbeat:Fire(1 / 60) end
+	check(flat(paused), "SetWaving(false) flattens it again")
+	paused:SetValue(0.8, true)
+	check(flat(paused) and #allStrokes(paused) > 5, "a flat indicator still redraws on SetValue")
+	custom:Destroy()
+	paused:Destroy()
+
 	local circular = MD3.ProgressIndicator.Circular({ Wavy = true, Value = 0.3, Parent = screen })
 	check(circular.Instance.Size == UDim2.fromOffset(48, 48), "wavy circular is 48 px")
 	check(strokes(circular) > 10, "the wavy ring should be drawn")
