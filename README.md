@@ -52,6 +52,14 @@ Window:Notify({ Title = "Loaded", Content = "按 RightShift 隱藏／顯示", Ic
 
 完整示範（每種元件、對話框、通知、設定頁、hub_v3 次分類與特效）見 [`examples/executor.lua`](examples/executor.lua)。
 
+獨立元件（`MD3.Button`、`MD3.Menu`、`MD3.DatePicker`、波浪進度條、ColorPicker…）的 executor 展示見 [`examples/components.lua`](examples/components.lua)，可直接執行：
+
+```lua
+loadstring(game:HttpGet("https://raw.githubusercontent.com/engnyg/Material-Design-3-Roblox-lua-ui/main/examples/components.lua"))()
+```
+
+每個區塊都包在 `pcall` 裡，載入失敗的會在「結果」分頁與 F9 主控台列出；RightShift 顯示／隱藏，重複執行會取代上一個。
+
 ### Hub v3 視覺與進階架構
 
 本版本完整整合了 `hub_v3.luau` 的所有現代介面架構與視覺特效，全部透過原生配置開啟：
