@@ -323,6 +323,7 @@ function Instance.new(className)
 			Visible = true, -- GuiObjects are visible by default in Roblox
 			AbsolutePosition = Vector2.new(0, 0),
 			AbsoluteSize = Vector2.new(100, 40),
+			AutomaticSize = Enum.AutomaticSize.None,
 			Text = "",
 		},
 		_children = {},

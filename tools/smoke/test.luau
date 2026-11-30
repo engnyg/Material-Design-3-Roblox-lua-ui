@@ -76,6 +76,9 @@ for _, name in {
 	"Button", "IconButton", "FAB", "Card", "Switch", "Checkbox", "RadioButton", "Slider",
 	"TextField", "Chip", "Dialog", "Snackbar", "TopAppBar", "NavigationBar",
 	"ProgressIndicator", "Divider",
+	"Badge", "Tooltip", "Menu", "List", "Tabs", "SegmentedButton", "ButtonGroup", "SplitButton",
+	"FABMenu", "Toolbar", "LoadingIndicator", "NavigationRail", "NavigationDrawer", "BottomSheet",
+	"SideSheet", "Search", "DatePicker", "TimePicker", "Carousel",
 } do
 	check(MD3[name] ~= nil, `MD3.{name} missing from bundle`)
 end
@@ -219,6 +222,318 @@ end
 MD3.ProgressIndicator.Circular({ Indeterminate = true, Parent = screen })
 
 MD3.Divider.new({ Parent = screen })
+
+
+--== Components added for m3.material.io parity ==--
+do -- core tokens
+	check(MD3.Shape.LargeIncreased.Offset == 20 and MD3.Shape.ExtraLargeIncreased.Offset == 32 and MD3.Shape.ExtraExtraLarge.Offset == 48,
+		"Expressive shape steps missing")
+	check(MD3.Motion.Duration.ExtraLong4 == 1 and MD3.Motion.Spring.FastSpatial.Stiffness == 1400, "motion tokens missing")
+	check(MD3.Typography.Scale.LabelLargeEmphasized ~= nil and MD3.Typography.Scale.DisplayLargeEmphasized ~= nil, "emphasized type styles missing")
+	local colors = MD3.Theme.Default().Colors
+	for _, role in { "PrimaryFixed", "PrimaryFixedDim", "OnPrimaryFixed", "OnPrimaryFixedVariant", "SecondaryFixed", "TertiaryFixedDim", "SurfaceTint" } do
+		check(colors[role] ~= nil, `color role {role} missing`)
+	end
+	local label = Instance.new("TextLabel")
+	MD3.Typography.Apply(label, "TitleSmall", true)
+	check(label.FontFace == MD3.Typography.Scale.TitleSmallEmphasized.font, "Typography.Apply(.., true) should use the emphasized style")
+
+	-- A spring settles on its goal as Heartbeat runs.
+	local frame = Instance.new("Frame")
+	frame.Size = UDim2.fromOffset(0, 0)
+	frame.BackgroundTransparency = 0
+	local settled = {}
+	local handle = MD3.Motion.Animate(frame, { Size = UDim2.fromOffset(100, 40), BackgroundTransparency = 1 }, MD3.Motion.Spring.FastEffects)
+	handle.Completed:Connect(function(property) settled[property] = true end)
+	for _ = 1, 120 do
+		game:GetService("RunService").Heartbeat:Fire(1 / 60)
+	end
+	check(settled.Size and settled.BackgroundTransparency, "springs should settle")
+	check(frame.Size == UDim2.fromOffset(100, 40) and frame.BackgroundTransparency == 1, "a settled spring should land exactly on its goal")
+
+	-- Two ends rounded differently: nested clip groups, body covers the host.
+	local host = Instance.new("TextButton")
+	local sided = MD3.Shape.Sided(host, MD3.Shape.Full, UDim.new(0, 8))
+	check(sided.Instance.Parent == host and sided.Body.Parent.Parent == sided.Instance, "Shape.Sided structure")
+	check(sided.StartCorner.CornerRadius == MD3.Shape.Full and sided.EndCorner.CornerRadius.Offset == 8, "Shape.Sided radii")
+end
+
+do -- Badge
+	local icon = Instance.new("Frame")
+	local badge = MD3.Badge.new({ Parent = icon })
+	check(badge.Instance.Size == UDim2.fromOffset(6, 6) and not badge._label.Visible, "a badge without a value is the small dot")
+	badge:SetValue(5)
+	check(badge._label.Text == "5" and badge._label.Visible, "a badge shows its number")
+	badge:SetValue(1200)
+	check(badge._label.Text == "999+", "a badge caps at Max")
+	badge:Destroy()
+end
+
+do -- Tooltip: shown on the target's ScreenGui
+	local target = Instance.new("TextButton")
+	target.Parent = screen
+	local plain = MD3.Tooltip.new({ Target = target, Text = "Save" })
+	plain:Show()
+	check(plain.Visible and plain.Instance.Parent == screen, "a tooltip should show on the target's ScreenGui")
+	plain:Hide()
+	check(not plain.Visible, "Tooltip:Hide")
+	local rich = MD3.Tooltip.new({ Target = target, Title = "Auto farm", Text = "Attacks enemies", Actions = { { Text = "Learn more" } } })
+	rich:Show()
+	check(rich._title ~= nil and #rich._buttons == 1, "rich tooltip parts")
+	rich:Destroy()
+	plain:Destroy()
+end
+
+do -- Menu
+	local layer = Instance.new("ScreenGui") -- tall enough for the whole menu
+	layer.AbsoluteSize = Vector2.new(800, 600)
+	local anchor = Instance.new("TextButton")
+	anchor.Parent = layer
+	local chosen = nil
+	local menu = MD3.Menu.new({
+		Items = { { Text = "Cut", Icon = "content_cut", Trailing = "Ctrl+X" }, "-", { Section = "More" }, { Text = "Off", Disabled = true }, { Text = "Copy", Supporting = "To clipboard" } },
+	})
+	menu.Selected:Connect(function(item) chosen = item.Text end)
+	menu:Open(anchor)
+	check(menu.IsOpen and menu.Instance.Parent == layer and menu.Instance.Visible, "Menu:Open should show it on the ScreenGui")
+	-- 4 padding x 2 + 44 + 9 + 32 + 44 + 56
+	check(menu._panel.Size == UDim2.fromOffset(200, 8 + 44 + 9 + 32 + 44 + 56), "menu height should fit its items")
+	menu._entries[4].Button.Activated:Fire()
+	check(chosen == nil and menu.IsOpen, "a disabled item should do nothing")
+	menu._entries[1].Button.Activated:Fire()
+	check(chosen == "Cut" and not menu.IsOpen, "choosing an item should fire Selected and close")
+	menu:Open(Vector2.new(10, 10))
+	check(menu.IsOpen, "Menu:Open at a point")
+	menu.Instance.Scrim.Activated:Fire()
+	check(not menu.IsOpen, "a click outside closes the menu")
+	menu:Destroy()
+end
+
+do -- List
+	local list = MD3.List.new({ Parent = screen, Dividers = true, Selectable = "Single" })
+	local a = list:AddItem({ Headline = "Wi-Fi", Supporting = "Home", Leading = { Icon = "wifi" }, Trailing = "On" })
+	local b = list:AddItem({ Headline = "Alice", Leading = { Avatar = "alice" } })
+	local c = list:AddItem({ Headline = "Notify", Overline = "Settings", Supporting = "Long text", Trailing = MD3.Switch.new({}) })
+	check(a.Instance.Size.Y.Offset == 72 and b.Instance.Size.Y.Offset == 56 and c.Instance.Size.Y.Offset == 88, "list item heights by line count")
+	check(b._avatar.Text == "A", "avatar initial")
+	a.Instance.Activated:Fire()
+	b.Instance.Activated:Fire()
+	check(not a.Selected and b.Selected and #list:GetSelected() == 1, "single-select list")
+	check(list.Instance:FindFirstChild("Divider") ~= nil, "list dividers")
+	list:Destroy()
+end
+
+do -- Tabs
+	local tabs = MD3.Tabs.new({ Tabs = { { Text = "Video", Icon = "videocam" }, { Text = "Photos" }, { Text = "Audio", Badge = 3 } }, Parent = screen })
+	check(tabs.Instance.Size.Y.Offset == 64, "primary tabs with icon and label are 64 px")
+	local changed = nil
+	tabs.Changed:Connect(function(i) changed = i end)
+	tabs._entries[2].Tab.Activated:Fire()
+	check(changed == 2 and tabs:GetSelected() == 2, "Tabs selection")
+	tabs:SetBadge(2, true)
+	check(tabs._entries[2].Badge ~= nil, "Tabs:SetBadge")
+	local secondary = MD3.Tabs.new({ Tabs = { { Text = "A" }, { Text = "B" } }, Variant = "Secondary", Scrollable = true, Parent = screen })
+	check(secondary.Instance.Size.Y.Offset == 48 and secondary._indicator.Size.Y.Offset == 2, "secondary tabs")
+	tabs:Destroy()
+	secondary:Destroy()
+end
+
+do -- Segmented button
+	local seg = MD3.SegmentedButton.new({ Segments = { { Text = "Day" }, { Text = "Week" }, { Text = "Month" } }, Parent = screen })
+	check(seg:GetSelected() == 1, "single select starts on the first segment")
+	seg._entries[2].Segment.Activated:Fire()
+	check(seg:GetSelected() == 2 and seg._entries[2].Check.Visible and not seg._entries[1].Check.Visible, "single select moves")
+	seg._entries[2].Segment.Activated:Fire()
+	check(seg:GetSelected() == 2, "single select keeps one selected")
+	local multi = MD3.SegmentedButton.new({ Segments = { { Text = "A" }, { Text = "B" } }, Multi = true, Parent = screen })
+	multi._entries[1].Segment.Activated:Fire()
+	multi._entries[2].Segment.Activated:Fire()
+	local selected = multi:GetSelected()
+	check(#selected == 2 and selected[1] == 1, "multi select")
+	seg:Destroy()
+	multi:Destroy()
+end
+
+do -- Buttons: Expressive sizes, toggles; button groups; split button
+	local big = MD3.Button.new({ Text = "Go", Size = "Large", Parent = screen })
+	check(big.Instance.Size.Y.Offset == 96, "Button Size = Large is 96 px")
+	big:Destroy()
+	local toggle = MD3.Button.new({ Text = "Fav", Toggle = true, Size = "Small", Parent = screen })
+	poke(toggle.Instance)
+	check(toggle:GetSelected(), "a toggle button flips on a tap")
+	toggle:Destroy()
+
+	local group = MD3.ButtonGroup.new({ Buttons = { { Text = "A" }, { Text = "B" }, { Text = "C" } }, Selection = "Single", Selected = 1, Parent = screen })
+	group:GetButton(2).Instance.Activated:Fire()
+	check(group:GetSelected() == 2 and group:GetButton(2):GetSelected() and not group:GetButton(1):GetSelected(), "standard group single selection")
+	group:Destroy()
+
+	local connected = MD3.ButtonGroup.new({ Buttons = { { Text = "A" }, { Text = "B" }, { Text = "C" } }, Connected = true, Selection = "Multi", Parent = screen })
+	local middle = connected:GetButton(2)
+	check(middle._sided.StartCorner.CornerRadius.Offset == 8 and middle._sided.EndCorner.CornerRadius.Offset == 8, "connected inner corners")
+	middle.Instance.Activated:Fire()
+	check(connected:GetSelected()[1] == 2 and middle._sided.StartCorner.CornerRadius.Scale == 0.5, "a selected connected button rounds fully")
+	connected:Destroy()
+
+	local split = MD3.SplitButton.new({ Text = "Save", Items = { { Text = "Save as" } }, Parent = screen })
+	local ran = false
+	split.Activated:Connect(function() ran = true end)
+	split._leading.Instance.Activated:Fire()
+	check(ran, "split button main action")
+	split._trailing.Instance.Activated:Fire()
+	check(split.Menu.IsOpen and split._trailing._sided.StartCorner.CornerRadius.Scale == 0.5, "the chevron opens the menu and rounds off")
+	split.Menu:Close()
+	check(split._trailing._sided.StartCorner.CornerRadius.Offset == 4, "closing the menu restores the inner corner")
+	split:Destroy()
+end
+
+do -- FAB menu, toolbars, loading indicator
+	local fabMenu = MD3.FABMenu.new({ Items = { { Text = "Chat", Icon = "chat" }, { Text = "Call" } }, Parent = screen })
+	fabMenu._fab.Activated:Fire()
+	check(fabMenu.IsOpen and fabMenu._entries[1].Holder.Visible, "FAB menu opens")
+	local picked = nil
+	fabMenu.Selected:Connect(function(item) picked = item.Text end)
+	fabMenu._entries[2].Button.Activated:Fire()
+	check(picked == "Call" and not fabMenu.IsOpen, "choosing a FAB menu item closes it")
+	fabMenu:Destroy()
+
+	local bar = MD3.Toolbar.new({ Items = { { Icon = "format_bold", Toggle = true }, { Icon = "undo" } }, FAB = { Icon = "add" }, Color = "Vibrant", Parent = screen })
+	bar._entries[1].Button.Activated:Fire()
+	check(bar:GetSelected(1) and not bar:GetSelected(2), "toolbar toggle item")
+	check(bar._fab ~= nil, "floating toolbar FAB")
+	bar:Destroy()
+	local docked = MD3.Toolbar.new({ Type = "Docked", Items = { { Icon = "home" } }, Parent = screen })
+	check(docked.Instance.Size.Y.Offset == 64, "docked toolbar height")
+	docked:Destroy()
+
+	local spinner = MD3.LoadingIndicator.new({ Contained = true, Parent = screen })
+	check(spinner.Running and spinner.Instance.Visible, "loading indicator starts")
+	spinner:Stop()
+	check(not spinner.Running and not spinner.Instance.Visible, "loading indicator stops")
+	spinner:Destroy()
+end
+
+do -- Navigation rail and drawer
+	local rail = MD3.NavigationRail.new({ Items = { { Icon = "inbox", Label = "Inbox", Badge = 3 }, { Icon = "send", Label = "Sent" } }, FAB = { Icon = "edit", Text = "Compose" }, Parent = screen })
+	check(rail.Instance.Size.X.Offset == 96, "collapsed rail width")
+	rail._entries[2].Button.Activated:Fire()
+	check(rail:GetSelected() == 2, "rail selection")
+	rail._menuButton.Activated:Fire()
+	check(rail.Instance.Size.X.Offset == 220 and rail._fabLabel.Visible, "the menu button expands the rail")
+	rail:Destroy()
+
+	local drawer = MD3.NavigationDrawer.new({
+		Title = "Mail",
+		Items = { { Label = "Inbox", Icon = "inbox", Badge = "24" }, { Divider = true }, { Header = "Labels" }, { Label = "Family" } },
+		Parent = screen,
+	})
+	drawer:Open()
+	check(drawer.IsOpen and drawer.Instance.Visible, "drawer opens")
+	local changedTo = nil
+	drawer.Changed:Connect(function(index) changedTo = index end)
+	drawer._entries[4].Button.Activated:Fire()
+	check(changedTo == 4 and not drawer.IsOpen, "choosing a destination closes a modal drawer")
+	drawer:Destroy()
+end
+
+do -- Sheets
+	local bottom = MD3.BottomSheet.new({ Parent = screen })
+	local label = Instance.new("TextLabel")
+	label.Parent = bottom.Content
+	bottom:Show()
+	check(bottom.IsOpen and bottom._sheet.AnchorPoint == Vector2.new(0.5, 1), "bottom sheet slides up")
+	local dismissed = false
+	bottom.Dismissed:Connect(function() dismissed = true end)
+	bottom._scrim.Activated:Fire()
+	check(dismissed and not bottom.IsOpen, "a tap on the scrim dismisses the bottom sheet")
+	bottom:Destroy()
+
+	local side = MD3.SideSheet.new({ Title = "Filters", Back = true, Actions = { { Text = "Apply" }, { Text = "Cancel" } }, Parent = screen })
+	side:Show()
+	check(side.IsOpen and side._sheet.AnchorPoint == Vector2.new(1, 0), "side sheet slides in")
+	check(#side._buttons == 2 and #side._headerButtons == 2, "side sheet header and actions")
+	side._buttons[1].Instance.Activated:Fire()
+	check(not side.IsOpen, "an action closes a modal side sheet")
+	side:Destroy()
+end
+
+do -- Search
+	local search = MD3.Search.new({ Suggestions = { "Alice", "Bob", "alfred" }, Parent = screen })
+	check(#search:_matches("al") == 2 and #search:_matches("") == 3, "search filters suggestions case-insensitively")
+	search._box.Focused:Fire()
+	check(search.IsViewOpen and #search._rows == 3, "focusing shows the suggestions")
+	local chosen = nil
+	search.SuggestionChosen:Connect(function(text) chosen = text end)
+	search._rows[2].Button.Activated:Fire()
+	check(chosen == "Bob" and search:GetText() == "Bob" and not search.IsViewOpen, "choosing a suggestion fills the bar")
+	local submitted = nil
+	search.Submitted:Connect(function(text) submitted = text end)
+	search._box.FocusLost:Fire(true)
+	check(submitted == "Bob", "Enter submits")
+	search:Destroy()
+end
+
+do -- Date picker
+	check(MD3.DatePicker.DaysInMonth(2024, 2) == 29 and MD3.DatePicker.DaysInMonth(2026, 2) == 28, "leap years")
+	check(MD3.DatePicker.Weekday(2026, 11, 30) == 1, "2026-11-30 is a Monday")
+	local picker = MD3.DatePicker.new({ Value = { Year = 2026, Month = 11, Day = 30 }, Parent = screen })
+	picker:Show()
+	-- November 2026 starts on a Sunday: day N sits in cell N.
+	local cell = picker._cells[15]
+	check(cell.Date and cell.Date.Day == 15 and cell.Day.Text == "15", "calendar grid")
+	check(picker._cells[1].Day.Text == "1" and picker._cells[31].Day.Text == "", "month bounds")
+	check(picker._headline.Text == "Mon, Nov 30", "headline shows the chosen date")
+	cell.Day.Activated:Fire()
+	local confirmed = nil
+	picker.Confirmed:Connect(function(date) confirmed = date end)
+	picker._buttons[2].Instance.Activated:Fire()
+	check(confirmed and confirmed.Day == 15 and not picker.IsOpen, "OK confirms the picked day")
+	picker:_shiftMonth(2)
+	check(picker._month == 1 and picker._year == 2027, "month navigation wraps the year")
+	picker:Destroy()
+
+	local range = MD3.DatePicker.new({ Range = true, Value = 0, Parent = screen })
+	range:SetValue({ Year = 2026, Month = 11, Day = 2 }, { Year = 2026, Month = 11, Day = 5 })
+	check(range._cells[4].Band.Visible and range._cells[3].Band.Visible, "the range band covers the days between")
+	range:Destroy()
+end
+
+do -- Time picker
+	local picker = MD3.TimePicker.new({ Hour = 15, Minute = 7, Parent = screen })
+	picker:Show()
+	check(picker._hourBox.Box.Text == "3" and picker._minuteBox.Box.Text == "07", "12-hour display")
+	check(picker._pm.BackgroundTransparency == 0 and picker._am.BackgroundTransparency == 1, "PM selected")
+	picker._am.Activated:Fire()
+	check(picker:GetTime() == 3, "AM moves the hour back 12")
+	picker:_commitInput("Minute", "45")
+	local h, m = picker:GetTime()
+	check(h == 3 and m == 45, "typed minutes")
+	picker:SetMode("Input")
+	check(not picker._dial.Visible and picker._hourBox.Input.Visible, "input mode hides the dial")
+	local got = nil
+	picker.Confirmed:Connect(function(hour, minute) got = { hour, minute } end)
+	picker._buttons[2].Instance.Activated:Fire()
+	check(got and got[1] == 3 and got[2] == 45, "OK confirms the time")
+	picker:Destroy()
+	local clock24 = MD3.TimePicker.new({ Hour = 0, Minute = 0, Is24Hour = true, Parent = screen })
+	check(clock24._hourBox.Box.Text == "00" and #clock24._labels == 24, "24-hour dial")
+	clock24:Destroy()
+end
+
+do -- Carousel
+	local carousel = MD3.Carousel.new({ Items = { { Image = "rbxassetid://1", Label = "A" }, { Image = "rbxassetid://2" }, { Image = "rbxassetid://3" } }, Parent = screen })
+	check(carousel._keylines ~= nil and #carousel._entries == 3, "carousel keylines")
+	carousel._scroller.CanvasPosition = Vector2.new(20, 0)
+	check(carousel._entries[1].Image.Position.X.Offset ~= nil, "carousel repositions on scroll")
+	local opened = nil
+	carousel.Activated:Connect(function(index) opened = index end)
+	carousel._entries[3].Image.Activated:Fire()
+	check(opened == 3, "carousel item activation")
+	carousel:Destroy()
+	local strip = MD3.Carousel.new({ Layout = "Uncontained", Items = { { Image = "rbxassetid://1" } }, Parent = screen })
+	check(strip._entries[1].Image.Size.X.Offset == 180, "uncontained items keep their width")
+	strip:Destroy()
+end
 
 -- Live theming with everything above still alive
 local theme = MD3.Theme.Default()

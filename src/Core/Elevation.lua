@@ -25,10 +25,64 @@ local LAYERS = 3
 -- which normal LocalScripts and some executors don't have.)
 local shadows = setmetatable({}, { __mode = "k" })
 
-local function syncTransform(holder: Frame, surface: GuiObject)
+-- The UIScale factor children of `gui` are drawn at.
+local function effectiveScale(gui: Instance?): number
+	local scale = 1
+	local node = gui
+	while node do
+		local uiScale = node:FindFirstChildOfClass("UIScale")
+		if uiScale then
+			scale *= uiScale.Scale
+		end
+		node = node.Parent
+	end
+	return math.max(scale, 0.001)
+end
+
+-- True when `parent` lays out its children (a sibling shadow would get a
+-- slot of its own next to the surface instead of sitting behind it).
+local LAYOUTS = { "UIListLayout", "UIGridLayout", "UITableLayout", "UIPageLayout" }
+local function laysOut(parent: Instance?): boolean
+	if not parent then
+		return false
+	end
+	for _, class in LAYOUTS do
+		if parent:FindFirstChildOfClass(class) then
+			return true
+		end
+	end
+	return false
+end
+
+local function syncTransform(holder: Frame, surface: GuiObject, laidOut: boolean?)
+	if laidOut then
+		-- The layout moved the surface without touching its Position, so
+		-- follow where it really is: nudge the holder by the gap between the
+		-- two (screen pixels -> the parent's units). Works whatever the
+		-- parent's padding does to the holder's Folder.
+		local scale = effectiveScale(surface.Parent)
+		holder.AnchorPoint = Vector2.new(0, 0)
+		local dx = (surface.AbsolutePosition.X - holder.AbsolutePosition.X) / scale
+		local dy = (surface.AbsolutePosition.Y - holder.AbsolutePosition.Y) / scale
+		if math.abs(dx) > 0.25 or math.abs(dy) > 0.25 then
+			local current = holder.Position
+			holder.Position = UDim2.fromOffset(current.X.Offset + dx, current.Y.Offset + dy)
+		end
+		holder.Size = UDim2.fromOffset(surface.AbsoluteSize.X / scale, surface.AbsoluteSize.Y / scale)
+		holder.Rotation = surface.Rotation
+		holder.Visible = surface.Visible
+		return
+	end
 	holder.AnchorPoint = surface.AnchorPoint
 	holder.Position = surface.Position
-	holder.Size = surface.Size
+	if surface.AutomaticSize == Enum.AutomaticSize.None then
+		holder.Size = surface.Size
+	else
+		-- Size is only the minimum of an AutomaticSize surface: follow what
+		-- it actually grew to (screen pixels -> the parent's units).
+		local scale = effectiveScale(surface.Parent)
+		holder.Size = UDim2.fromOffset(surface.AbsoluteSize.X / scale, surface.AbsoluteSize.Y / scale)
+	end
 	holder.Rotation = surface.Rotation
 	holder.LayoutOrder = surface.LayoutOrder - 1
 	holder.Visible = surface.Visible
@@ -52,7 +106,11 @@ function Elevation.Apply(surface: GuiObject, level: number, shadowColor: Color3?
 		BackgroundTransparency = 1,
 		ZIndex = math.max(surface.ZIndex - 1, 0),
 	}
-	syncTransform(holder, surface)
+	local laidOut = laysOut(surface.Parent)
+	local function sync()
+		syncTransform(holder, surface, laidOut)
+	end
+	sync()
 
 	for i = 1, LAYERS do
 		local growth = (spec.spread / LAYERS) * i
@@ -71,22 +129,34 @@ function Elevation.Apply(surface: GuiObject, level: number, shadowColor: Color3?
 		}
 	end
 
-	holder.Parent = surface.Parent
+	if laidOut then
+		-- In a Folder, so the layout leaves the holder alone.
+		local folder = surface.Parent:FindFirstChild("_MD3Shadows")
+		if not folder then
+			folder = Instance.new("Folder")
+			folder.Name = "_MD3Shadows"
+			folder.Parent = surface.Parent
+		end
+		holder.Parent = folder
+	else
+		holder.Parent = surface.Parent
+	end
 	shadows[surface] = holder
 
 	local connections = {}
-	table.insert(connections, surface:GetPropertyChangedSignal("Position"):Connect(function()
-		syncTransform(holder, surface)
+	table.insert(connections, surface:GetPropertyChangedSignal("Position"):Connect(sync))
+	table.insert(connections, surface:GetPropertyChangedSignal("Size"):Connect(sync))
+	table.insert(connections, surface:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		if laidOut or surface.AutomaticSize ~= Enum.AutomaticSize.None then
+			sync()
+		end
 	end))
-	table.insert(connections, surface:GetPropertyChangedSignal("Size"):Connect(function()
-		syncTransform(holder, surface)
-	end))
-	table.insert(connections, surface:GetPropertyChangedSignal("AnchorPoint"):Connect(function()
-		syncTransform(holder, surface)
-	end))
-	table.insert(connections, surface:GetPropertyChangedSignal("Visible"):Connect(function()
-		syncTransform(holder, surface)
-	end))
+	if laidOut then
+		table.insert(connections, surface:GetPropertyChangedSignal("AbsolutePosition"):Connect(sync))
+		table.insert(connections, holder:GetPropertyChangedSignal("AbsolutePosition"):Connect(sync))
+	end
+	table.insert(connections, surface:GetPropertyChangedSignal("AnchorPoint"):Connect(sync))
+	table.insert(connections, surface:GetPropertyChangedSignal("Visible"):Connect(sync))
 	table.insert(connections, surface.AncestryChanged:Connect(function(_, parent)
 		if not parent then
 			holder:Destroy()

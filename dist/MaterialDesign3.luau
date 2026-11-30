@@ -47,6 +47,371 @@ local N_Util = newNode("Util", N_root)
 local N_Window = newNode("Window", N_root)
 local N_Window_Elements = newNode("Elements", N_Window)
 
+-- Components/Badge.lua
+loaders[newNode("Badge", N_Components)] = function(script, require)
+--[[
+	Material 3 Badge: a small error-colored dot, or a pill with a count,
+	pinned to the top-right of an icon (navigation items, icon buttons...).
+
+	local badge = MD3.Badge.new({ Parent = someIcon, Value = 3 })
+	badge:SetValue(120)   -- "120"; above Max (999) it shows "999+"
+	badge:SetValue(nil)   -- small dot
+	badge:SetVisible(false)
+]]
+local Root = script.Parent.Parent
+local Create = require(Root.Util.Create)
+local Maid = require(Root.Util.Maid)
+local Theme = require(Root.Core.Theme)
+local Typography = require(Root.Core.Typography)
+local Shape = require(Root.Core.Shape)
+
+local Badge = {}
+Badge.__index = Badge
+
+local SMALL = 6 -- md.comp.badge.size
+local LARGE = 16 -- md.comp.badge.large.size
+
+function Badge.new(props)
+	props = props or {}
+	local self = setmetatable({}, Badge)
+	self._maid = Maid.new()
+	self._theme = props.Theme or Theme.Default()
+	self._max = props.Max or 999
+
+	local badge = Create("Frame") {
+		Name = props.Name or "MD3Badge",
+		BorderSizePixel = 0,
+		ZIndex = props.ZIndex or ((if props.Parent and props.Parent:IsA("GuiObject") then props.Parent.ZIndex else 1) + 2),
+		Visible = props.Visible ~= false,
+	}
+	Shape.Corner(Shape.Full, badge)
+	-- Large badges grow with their text but never get narrower than tall.
+	self._sizeLimit = Create("UISizeConstraint") { MinSize = Vector2.new(LARGE, LARGE), Parent = badge }
+	self._padding = Create("UIPadding") {
+		PaddingLeft = UDim.new(0, 4),
+		PaddingRight = UDim.new(0, 4),
+		Parent = badge,
+	}
+
+	local label = Create("TextLabel") {
+		Name = "Label",
+		BackgroundTransparency = 1,
+		AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.new(0, 0, 1, 0),
+		TextXAlignment = Enum.TextXAlignment.Center,
+		ZIndex = badge.ZIndex,
+		Parent = badge,
+	}
+	Typography.Apply(label, "LabelSmall")
+	self._label = label
+
+	self.Instance = badge
+	self:SetValue(props.Value)
+	self:_applyTheme()
+	self._maid:GiveTask(self._theme.Changed:Connect(function()
+		self:_applyTheme()
+	end))
+
+	if props.Parent then
+		badge.Parent = props.Parent
+	end
+	return self
+end
+
+function Badge:_applyTheme()
+	local c = self._theme.Colors
+	self.Instance.BackgroundColor3 = c.Error
+	self._label.TextColor3 = c.OnError
+end
+
+-- nil / true: the small dot. A number or text: the large badge with it.
+function Badge:SetValue(value)
+	self.Value = value
+	local badge, label = self.Instance, self._label
+	local small = value == nil or value == true
+	if small then
+		badge.AutomaticSize = Enum.AutomaticSize.None
+		badge.Size = UDim2.fromOffset(SMALL, SMALL)
+		self._sizeLimit.MinSize = Vector2.new(SMALL, SMALL)
+		self._padding.PaddingLeft = UDim.new(0, 0)
+		self._padding.PaddingRight = UDim.new(0, 0)
+		label.Visible = false
+		-- Over the icon's top-right corner.
+		badge.AnchorPoint = Vector2.new(1, 0)
+		badge.Position = UDim2.new(1, 0, 0, 0)
+	else
+		local text = tostring(value)
+		if type(value) == "number" and value > self._max then
+			text = `{self._max}+`
+		end
+		label.Text = text
+		label.Visible = true
+		badge.AutomaticSize = Enum.AutomaticSize.X
+		badge.Size = UDim2.fromOffset(0, LARGE)
+		self._sizeLimit.MinSize = Vector2.new(LARGE, LARGE)
+		self._padding.PaddingLeft = UDim.new(0, 4)
+		self._padding.PaddingRight = UDim.new(0, 4)
+		-- Starts at the icon's horizontal middle, a little above its top.
+		badge.AnchorPoint = Vector2.new(0, 0)
+		badge.Position = UDim2.new(0.5, 0, 0, -4)
+	end
+end
+
+function Badge:SetVisible(visible: boolean)
+	self.Instance.Visible = visible
+end
+
+function Badge:SetTheme(theme)
+	self._theme = theme
+	self:_applyTheme()
+end
+
+function Badge:Destroy()
+	self._maid:Destroy()
+	self.Instance:Destroy()
+end
+
+return Badge
+end
+
+-- Components/BottomSheet.lua
+loaders[newNode("BottomSheet", N_Components)] = function(script, require)
+--[[
+	Material 3 Bottom sheet: secondary content that slides up from the
+	bottom edge. Modal sheets dim the screen and close on a tap outside or
+	when dragged down by the handle.
+
+	local sheet = MD3.BottomSheet.new({ Parent = screenGui })
+	someList.Parent = sheet.Content          -- your content (a vertical list)
+	sheet:Show()
+	sheet.Dismissed:Connect(function() end)
+]]
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+
+local Root = script.Parent.Parent
+local Create = require(Root.Util.Create)
+local Maid = require(Root.Util.Maid)
+local Signal = require(Root.Util.Signal)
+local Theme = require(Root.Core.Theme)
+local Shape = require(Root.Core.Shape)
+local Motion = require(Root.Core.Motion)
+local Elevation = require(Root.Core.Elevation)
+local Common = require(script.Parent.Common)
+
+local BottomSheet = {}
+BottomSheet.__index = BottomSheet
+
+local CORNER = 28 -- md.comp.sheet.bottom.docked.container-shape (top corners)
+local MAX_WIDTH = 640
+local SCRIM_OPACITY = 0.32 -- md.comp.scrim.container-opacity
+local DISMISS_FRACTION = 0.3 -- dragged this far down (of its height): close
+
+function BottomSheet.new(props)
+	props = props or {}
+	local self = setmetatable({}, BottomSheet)
+	self._maid = Maid.new()
+	self._theme = props.Theme or Theme.Default()
+	self._modal = props.Modal ~= false
+	self.IsOpen = false
+	self.Dismissed = Signal.new()
+
+	local root = Create("Frame") {
+		Name = props.Name or "MD3BottomSheet",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		Visible = false,
+		ZIndex = props.ZIndex or 850,
+	}
+	self.Instance = root
+	self._maid:GiveTask(root)
+	if self._modal then
+		self._scrim = Common.Scrim(root, root.ZIndex, function()
+			self:Hide()
+		end, self._maid)
+	end
+
+	-- Hidden, the sheet's top edge rests on the screen's bottom edge
+	-- (AnchorPoint.Y = 0); shown, its bottom does (AnchorPoint.Y = 1), so
+	-- sliding the anchor point moves it by exactly its own height. It runs
+	-- CORNER px below the screen so only the top corners show rounded.
+	local sheet = Create("TextButton") { -- a button so taps on it don't reach the scrim
+		Name = "Sheet",
+		AutoButtonColor = false,
+		Text = "",
+		BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 1, CORNER),
+		Size = UDim2.new(1, 0, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		ZIndex = root.ZIndex + 1,
+		Parent = root,
+	}
+	Shape.Corner(UDim.new(0, CORNER), sheet)
+	Create("UISizeConstraint") { MaxSize = Vector2.new(props.MaxWidth or MAX_WIDTH, math.huge), Parent = sheet }
+	Create("UIPadding") { PaddingBottom = UDim.new(0, CORNER), Parent = sheet }
+	Create("UIListLayout") {
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		FillDirection = Enum.FillDirection.Vertical,
+		HorizontalAlignment = Enum.HorizontalAlignment.Center,
+		Parent = sheet,
+	}
+	self._sheet = sheet
+
+	-- Drag handle: a 32 x 4 pill in a 48 px tall grab area.
+	if props.DragHandle ~= false then
+		local grab = Create("Frame") {
+			Name = "DragHandle",
+			BackgroundTransparency = 1,
+			Size = UDim2.new(1, 0, 0, 36),
+			LayoutOrder = 1,
+			ZIndex = sheet.ZIndex,
+			Parent = sheet,
+		}
+		self._handle = Create("Frame") {
+			Name = "Handle",
+			BorderSizePixel = 0,
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.new(0.5, 0, 0, 16),
+			Size = UDim2.fromOffset(32, 4),
+			ZIndex = sheet.ZIndex,
+			Parent = grab,
+		}
+		Shape.Corner(Shape.Full, self._handle)
+		self:_bindDrag(grab)
+	end
+
+	local content = Create("Frame") {
+		Name = "Content",
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		LayoutOrder = 2,
+		ZIndex = sheet.ZIndex,
+		Parent = sheet,
+	}
+	Create("UIPadding") {
+		PaddingLeft = UDim.new(0, 16),
+		PaddingRight = UDim.new(0, 16),
+		PaddingBottom = UDim.new(0, 16),
+		Parent = content,
+	}
+	Create("UIListLayout") {
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		FillDirection = Enum.FillDirection.Vertical,
+		Padding = UDim.new(0, 8),
+		Parent = content,
+	}
+	self.Content = content
+
+	self:_applyTheme()
+	self._maid:GiveTask(self._theme.Changed:Connect(function()
+		self:_applyTheme()
+	end))
+	if props.Parent then
+		root.Parent = props.Parent
+	end
+	return self
+end
+
+function BottomSheet:_applyTheme()
+	local c = self._theme.Colors
+	self._sheet.BackgroundColor3 = c.SurfaceContainerLow
+	if self._handle then
+		self._handle.BackgroundColor3 = c.OnSurfaceVariant
+		self._handle.BackgroundTransparency = 0.6 -- md.comp.sheet.bottom.docked.drag-handle.opacity 0.4
+	end
+	if self._scrim then
+		self._scrim.BackgroundColor3 = c.Scrim
+	end
+end
+
+function BottomSheet:_bindDrag(grab: GuiObject)
+	local dragging, startY, startTime = false, 0, 0
+	self._maid:GiveTask(grab.InputBegan:Connect(function(input)
+		if self.IsOpen and Common.IsPress(input) then
+			dragging, startY, startTime = true, input.Position.Y, os.clock()
+		end
+	end))
+	self._maid:GiveTask(UserInputService.InputChanged:Connect(function(input)
+		if not dragging then
+			return
+		end
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			-- Follow the finger downward (screen pixels -> the sheet's units).
+			local dy = math.max(input.Position.Y - startY, 0) / Common.EffectiveScale(self._sheet)
+			self._sheet.Position = UDim2.new(0.5, 0, 1, CORNER + dy)
+		end
+	end))
+	self._maid:GiveTask(UserInputService.InputEnded:Connect(function(input)
+		if not dragging or not Common.IsPress(input) then
+			return
+		end
+		dragging = false
+		local moved = math.max(input.Position.Y - startY, 0)
+		local height = self._sheet.AbsoluteSize.Y
+		local fast = moved > 24 and moved / math.max(os.clock() - startTime, 1 / 60) > 800
+		if moved > height * DISMISS_FRACTION or fast then
+			self:Hide()
+		else
+			Motion.Animate(self._sheet, { Position = UDim2.new(0.5, 0, 1, CORNER) }, Motion.Spring.DefaultSpatial)
+		end
+	end))
+end
+
+function BottomSheet:Show()
+	if self.IsOpen then
+		return
+	end
+	self.IsOpen = true
+	local root, sheet = self.Instance, self._sheet
+	root.Visible = true
+	sheet.Position = UDim2.new(0.5, 0, 1, CORNER)
+	sheet.AnchorPoint = Vector2.new(0.5, 0)
+	TweenService:Create(sheet, Motion.Emphasized(Motion.Duration.Medium4), { AnchorPoint = Vector2.new(0.5, 1) }):Play()
+	if self._scrim then
+		TweenService:Create(self._scrim, Motion.Standard(Motion.Duration.Medium1), { BackgroundTransparency = 1 - SCRIM_OPACITY }):Play()
+	end
+	if self._modal then
+		Elevation.Apply(sheet, 1, self._theme.Colors.Shadow, UDim.new(0, CORNER))
+	end
+end
+
+function BottomSheet:Hide()
+	if not self.IsOpen then
+		return
+	end
+	self.IsOpen = false
+	local sheet = self._sheet
+	Elevation.Remove(sheet)
+	local tween = TweenService:Create(sheet, Motion.Standard(Motion.Duration.Medium1), { AnchorPoint = Vector2.new(0.5, 0) })
+	tween.Completed:Once(function()
+		if not self.IsOpen then
+			self.Instance.Visible = false
+			sheet.Position = UDim2.new(0.5, 0, 1, CORNER)
+		end
+	end)
+	tween:Play()
+	if self._scrim then
+		TweenService:Create(self._scrim, Motion.Standard(Motion.Duration.Short4), { BackgroundTransparency = 1 }):Play()
+	end
+	self.Dismissed:Fire()
+end
+
+function BottomSheet:SetTheme(theme)
+	self._theme = theme
+	self:_applyTheme()
+end
+
+function BottomSheet:Destroy()
+	Elevation.Remove(self._sheet)
+	self._maid:Destroy()
+	self.Dismissed:DisconnectAll()
+end
+
+return BottomSheet
+end
+
 -- Components/Button.lua
 loaders[newNode("Button", N_Components)] = function(script, require)
 --[[
@@ -59,6 +424,14 @@ loaders[newNode("Button", N_Components)] = function(script, require)
 		Parent = someFrame,
 		Disabled = false,
 	})
+
+	M3 Expressive options:
+		Size = "XSmall" | "Small" | "Medium" | "Large" | "XLarge"
+		       (32 / 40 / 56 / 96 / 136 px tall; a UDim2 still sets an exact size)
+		Shape = "Round" (default) | "Square"
+		Toggle = true, Selected = false   -- a toggle button: tapping flips
+		                                  -- Selected, and the shape morphs
+	Pressing morphs the corners too. button.Toggled fires with the new state.
 ]]
 local TweenService = game:GetService("TweenService")
 
@@ -80,8 +453,40 @@ Button.__index = Button
 
 local HEIGHT = 40
 
-local function colorsFor(theme, variant: string)
+-- md.comp.button.<size>.*
+local SIZES = {
+	XSmall = { height = 32, padding = 12, icon = 20, gap = 8, square = 12, pressed = 8, outline = 1, type = "LabelLarge" },
+	Small = { height = 40, padding = 16, icon = 20, gap = 8, square = 12, pressed = 8, outline = 1, type = "LabelLarge" },
+	Medium = { height = 56, padding = 24, icon = 24, gap = 8, square = 16, pressed = 12, outline = 1, type = "TitleMedium" },
+	Large = { height = 96, padding = 48, icon = 32, gap = 12, square = 28, pressed = 16, outline = 2, type = "HeadlineSmall" },
+	XLarge = { height = 136, padding = 64, icon = 40, gap = 16, square = 28, pressed = 16, outline = 3, type = "HeadlineLarge" },
+}
+-- No Size given: the original M3 button (40 px, 24 px padding, 18 px icon).
+local CLASSIC = { height = HEIGHT, padding = 24, icon = 18, gap = 8, square = 12, pressed = 8, outline = 1, type = "LabelLarge" }
+Button.Sizes = SIZES
+
+local function colorsFor(theme, variant: string, toggle: boolean?, selected: boolean?)
 	local c = theme.Colors
+	if toggle then
+		-- Toggle buttons: unselected and selected colors differ per variant.
+		if variant == "Filled" then
+			return if selected
+				then { container = c.Primary, label = c.OnPrimary, elevation = 0 }
+				else { container = c.SurfaceContainer, label = c.OnSurfaceVariant, elevation = 0 }
+		elseif variant == "Tonal" then
+			return if selected
+				then { container = c.Secondary, label = c.OnSecondary, elevation = 0 }
+				else { container = c.SecondaryContainer, label = c.OnSecondaryContainer, elevation = 0 }
+		elseif variant == "Elevated" then
+			return if selected
+				then { container = c.Primary, label = c.OnPrimary, elevation = 1 }
+				else { container = c.SurfaceContainerLow, label = c.Primary, elevation = 1 }
+		elseif variant == "Outlined" then
+			return if selected
+				then { container = c.InverseSurface, label = c.InverseOnSurface, elevation = 0 }
+				else { container = c.Surface, containerTransparency = 1, label = c.OnSurfaceVariant, border = c.OutlineVariant, elevation = 0 }
+		end
+	end
 	if variant == "Filled" then
 		return { container = c.Primary, label = c.OnPrimary, border = nil, elevation = 0 }
 	elseif variant == "Tonal" then
@@ -95,6 +500,7 @@ local function colorsFor(theme, variant: string)
 	end
 	error(`Unknown Button variant "{variant}"`)
 end
+Button.ColorsFor = colorsFor
 
 function Button.new(props)
 	props = props or {}
@@ -103,34 +509,44 @@ function Button.new(props)
 	self._theme = props.Theme or Theme.Default()
 	self._variant = props.Variant or "Filled"
 	self._disabled = props.Disabled or false
+	self._toggle = props.Toggle == true
+	self._selected = props.Selected == true
+	self._square = props.Shape == "Square"
+	self._pressed = false
 	self.Activated = Signal.new()
+	self.Toggled = Signal.new()
+
+	local sizeName = if type(props.Size) == "string" then props.Size else nil
+	local spec = if sizeName then (SIZES[sizeName] or error(`Unknown Button size "{sizeName}"`)) else CLASSIC
+	self._spec = spec
+	local fixedSize = if typeof(props.Size) == "UDim2" then props.Size else nil
 
 	local button = Create("TextButton") {
 		Name = props.Name or "MD3Button",
 		AutoButtonColor = false,
 		Text = "",
-		Size = props.Size or UDim2.new(0, 0, 0, HEIGHT),
-		AutomaticSize = props.Size and Enum.AutomaticSize.None or Enum.AutomaticSize.X,
+		Size = fixedSize or UDim2.new(0, 0, 0, spec.height),
+		AutomaticSize = if fixedSize then Enum.AutomaticSize.None else Enum.AutomaticSize.X,
 		BackgroundColor3 = Color3.new(1, 1, 1),
 		BorderSizePixel = 0,
 		LayoutOrder = props.LayoutOrder or 0,
 		ClipsDescendants = false,
 	}
-	Shape.Corner(Shape.Full, button)
+	self._corner = Shape.Corner(self:_shapeRadius(), button)
 
 	-- Padding + layout live on an inner frame: the state layer and ripples
 	-- are parented to the button itself and must not be laid out.
 	local content = Create("Frame") {
 		Name = "Content",
 		BackgroundTransparency = 1,
-		Size = props.Size and UDim2.fromScale(1, 1) or UDim2.new(0, 0, 1, 0),
-		AutomaticSize = props.Size and Enum.AutomaticSize.None or Enum.AutomaticSize.X,
+		Size = if fixedSize then UDim2.fromScale(1, 1) else UDim2.new(0, 0, 1, 0),
+		AutomaticSize = if fixedSize then Enum.AutomaticSize.None else Enum.AutomaticSize.X,
 		Parent = button,
 	}
 
 	local padding = Create("UIPadding") {
-		PaddingLeft = UDim.new(0, 24),
-		PaddingRight = UDim.new(0, 24),
+		PaddingLeft = UDim.new(0, spec.padding),
+		PaddingRight = UDim.new(0, spec.padding),
 		Parent = content,
 	}
 	self._padding = padding
@@ -140,7 +556,7 @@ function Button.new(props)
 		FillDirection = Enum.FillDirection.Horizontal,
 		HorizontalAlignment = Enum.HorizontalAlignment.Center,
 		VerticalAlignment = Enum.VerticalAlignment.Center,
-		Padding = UDim.new(0, 8),
+		Padding = UDim.new(0, spec.gap),
 		Parent = content,
 	}
 
@@ -150,7 +566,7 @@ function Button.new(props)
 			Name = "Icon",
 			BackgroundTransparency = 1,
 			Image = Assets.Resolve(props.Icon),
-			Size = UDim2.fromOffset(18, 18),
+			Size = UDim2.fromOffset(spec.icon, spec.icon),
 			LayoutOrder = 1,
 			Parent = content,
 		}
@@ -163,21 +579,23 @@ function Button.new(props)
 		AutomaticSize = Enum.AutomaticSize.X,
 		Size = UDim2.new(0, 0, 1, 0),
 		Text = props.Text or "",
+		Visible = (props.Text or "") ~= "" or not icon,
 		LayoutOrder = 2,
 		Parent = content,
 	}
-	Typography.Apply(label, "LabelLarge")
+	Typography.Apply(label, spec.type)
 	self._label = label
 
 	local stroke = Create("UIStroke") {
-		Thickness = 1,
+		Thickness = spec.outline,
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
 		Parent = button,
 	}
 	self._stroke = stroke
 
 	self.Instance = button
-	self._stateLayer = StateLayer.new(button, Color3.new(1, 1, 1), Shape.Full)
+	self._stateLayer = StateLayer.new(button, Color3.new(1, 1, 1), self._corner.CornerRadius)
+	self._layerCorner = self._stateLayer.Instance:FindFirstChildOfClass("UICorner")
 
 	self:_applyTheme()
 	self:_bindInput()
@@ -193,8 +611,35 @@ function Button.new(props)
 	return self
 end
 
+-- The corner radius for the current state: pressed beats selected beats
+-- the resting shape. A selected round toggle turns square and vice versa.
+function Button:_shapeRadius(): UDim
+	local spec = self._spec
+	if self._pressed then
+		return UDim.new(0, spec.pressed)
+	end
+	local square = self._square
+	if self._toggle and self._selected then
+		square = not square
+	end
+	return if square then UDim.new(0, spec.square) else Shape.Full
+end
+
+function Button:_applyShape(instant: boolean?)
+	local radius = self:_shapeRadius()
+	for _, corner in { self._corner, self._layerCorner } do
+		if corner then
+			if instant then
+				corner.CornerRadius = radius
+			else
+				TweenService:Create(corner, Motion.Standard(Motion.Duration.Short3), { CornerRadius = radius }):Play()
+			end
+		end
+	end
+end
+
 function Button:_applyTheme()
-	local colors = colorsFor(self._theme, self._variant)
+	local colors = colorsFor(self._theme, self._variant, self._toggle, self._selected)
 	local button = self.Instance
 
 	TweenService:Create(button, Motion.Standard(Motion.Duration.Short2), {
@@ -215,7 +660,7 @@ function Button:_applyTheme()
 	self._stateLayer:SetColor(colors.label)
 
 	if colors.elevation and colors.elevation > 0 and not self._disabled then
-		Elevation.Apply(button, colors.elevation, self._theme.Colors.Shadow, Shape.Full)
+		Elevation.Apply(button, colors.elevation, self._theme.Colors.Shadow, self._corner.CornerRadius)
 	else
 		Elevation.Remove(button)
 	end
@@ -223,6 +668,16 @@ end
 
 function Button:_bindInput()
 	local button = self.Instance
+	local function isPress(input)
+		return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
+	end
+	local function release()
+		self._stateLayer:SetState("Pressed", false)
+		if self._pressed then
+			self._pressed = false
+			self:_applyShape()
+		end
+	end
 
 	self._maid:GiveTask(button.MouseEnter:Connect(function()
 		if not self._disabled then
@@ -231,24 +686,32 @@ function Button:_bindInput()
 	end))
 	self._maid:GiveTask(button.MouseLeave:Connect(function()
 		self._stateLayer:SetState("Hover", false)
-		self._stateLayer:SetState("Pressed", false)
+		release()
 	end))
 	self._maid:GiveTask(button.InputBegan:Connect(function(input)
 		if self._disabled then
 			return
 		end
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		if isPress(input) then
 			self._stateLayer:SetState("Pressed", true)
-			Ripple.Emit(button, input, colorsFor(self._theme, self._variant).label)
+			Ripple.Emit(button, input, colorsFor(self._theme, self._variant, self._toggle, self._selected).label)
+			if self._spec ~= CLASSIC then
+				self._pressed = true
+				self:_applyShape()
+			end
 		end
 	end))
 	self._maid:GiveTask(button.InputEnded:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			self._stateLayer:SetState("Pressed", false)
+		if isPress(input) then
+			release()
 		end
 	end))
 	self._maid:GiveTask(button.Activated:Connect(function(...)
 		if not self._disabled then
+			if self._toggle then
+				self:SetSelected(not self._selected)
+				self.Toggled:Fire(self._selected)
+			end
 			self.Activated:Fire(...)
 		end
 	end))
@@ -256,6 +719,7 @@ end
 
 function Button:SetText(text: string)
 	self._label.Text = text
+	self._label.Visible = text ~= "" or not self._icon
 end
 
 function Button:SetVariant(variant: string)
@@ -269,6 +733,17 @@ function Button:SetDisabled(disabled: boolean)
 	self:_applyTheme()
 end
 
+-- Toggle buttons: sets the selected state (shape + colors), no event.
+function Button:SetSelected(selected: boolean)
+	self._selected = selected
+	self:_applyShape()
+	self:_applyTheme()
+end
+
+function Button:GetSelected(): boolean
+	return self._selected
+end
+
 function Button:SetTheme(theme)
 	self._theme = theme
 	self:_applyTheme()
@@ -279,10 +754,295 @@ function Button:Destroy()
 	self._stateLayer:Destroy()
 	self._maid:Destroy()
 	self.Activated:DisconnectAll()
+	self.Toggled:DisconnectAll()
 	self.Instance:Destroy()
 end
 
 return Button
+end
+
+-- Components/ButtonGroup.lua
+loaders[newNode("ButtonGroup", N_Components)] = function(script, require)
+--[[
+	Material 3 Expressive Button group: buttons in a row that react to each
+	other. "Standard" groups keep a gap; the pressed button widens by 15% and
+	its neighbors make room. "Connected" groups sit 2 px apart with small
+	inner corners, and a selected button's inner corners round off fully
+	(the successor of segmented buttons).
+
+	local group = MD3.ButtonGroup.new({
+		Buttons = { { Text = "Day" }, { Text = "Week" }, { Text = "Month", Icon = "rbxassetid://..." } },
+		Connected = true,
+		Selection = "Single",      -- nil (plain buttons) | "Single" | "Multi"
+		Selected = 1,              -- or { 1, 3 }
+		Size = "Small",            -- XSmall | Small | Medium | Large | XLarge
+		Variant = "Tonal",         -- Filled | Tonal | Outlined | Elevated
+		Parent = frame,
+	})
+	group.Activated:Connect(function(index) end)
+	group.Changed:Connect(function(selected) end)  -- index (Single) or list (Multi)
+]]
+local Root = script.Parent.Parent
+local Create = require(Root.Util.Create)
+local Maid = require(Root.Util.Maid)
+local Signal = require(Root.Util.Signal)
+local Theme = require(Root.Core.Theme)
+local Shape = require(Root.Core.Shape)
+local Motion = require(Root.Core.Motion)
+local Common = require(script.Parent.Common)
+local Button = require(script.Parent.Button)
+local SidedButton = require(script.Parent.SidedButton)
+
+local ButtonGroup = {}
+ButtonGroup.__index = ButtonGroup
+
+-- md.comp.button-group.standard.<size>.between-space
+local STANDARD_GAP = { XSmall = 18, Small = 12, Medium = 8, Large = 8, XLarge = 8 }
+-- md.comp.button-group.connected.<size>.inner-corner.corner-size
+local CONNECTED_INNER = { XSmall = 8, Small = 8, Medium = 8, Large = 16, XLarge = 20 }
+local CONNECTED_GAP = 2
+local PRESSED_GROWTH = 0.15 -- md.comp.button-group.standard.pressed-item-width-multiplier
+local ROUND = UDim.new(0.5, 0) -- "50%": fully round, whatever the size
+
+function ButtonGroup.new(props)
+	props = props or {}
+	local self = setmetatable({}, ButtonGroup)
+	self._maid = Maid.new()
+	self._theme = props.Theme or Theme.Default()
+	self._connected = props.Connected == true
+	self._selection = props.Selection
+	self._required = props.Required == true
+	self._sizeName = props.Size or "Small"
+	self._selected = {}
+	self._items = {}
+	self.Activated = Signal.new()
+	self.Changed = Signal.new()
+
+	local initial = props.Selected
+	if type(initial) == "number" then
+		self._selected[initial] = true
+	elseif type(initial) == "table" then
+		for _, index in initial do
+			self._selected[index] = true
+		end
+	end
+
+	local spec = Button.Sizes[self._sizeName] or error(`Unknown ButtonGroup size "{self._sizeName}"`)
+	local specs = props.Buttons or {}
+	local count = #specs
+	local gap = if self._connected then CONNECTED_GAP else STANDARD_GAP[self._sizeName]
+
+	local root = Create("Frame") {
+		Name = props.Name or "MD3ButtonGroup",
+		BackgroundTransparency = 1,
+		Size = if self._connected then (props.Width or UDim2.new(1, 0, 0, spec.height)) else UDim2.new(0, 0, 0, spec.height),
+		AutomaticSize = if self._connected then Enum.AutomaticSize.None else Enum.AutomaticSize.X,
+		LayoutOrder = props.LayoutOrder or 0,
+	}
+	Create("UIListLayout") {
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		FillDirection = Enum.FillDirection.Horizontal,
+		VerticalAlignment = Enum.VerticalAlignment.Center,
+		Padding = UDim.new(0, gap),
+		Parent = root,
+	}
+	self.Instance = root
+	local variant = props.Variant or (if self._connected then "Tonal" else "Filled")
+
+	for index, buttonSpec in specs do
+		local item
+		if self._connected then
+			item = SidedButton.new({
+				Theme = self._theme,
+				Variant = buttonSpec.Variant or variant,
+				Size = self._sizeName,
+				Text = buttonSpec.Text,
+				Icon = buttonSpec.Icon,
+				Toggle = self._selection ~= nil,
+				Selected = self._selected[index] == true,
+				Disabled = buttonSpec.Disabled,
+				Width = UDim2.new(1 / count, -gap * (count - 1) / count, 1, 0),
+				LayoutOrder = index,
+				Parent = root,
+			})
+		else
+			item = Button.new({
+				Theme = self._theme,
+				Variant = buttonSpec.Variant or variant,
+				Size = self._sizeName,
+				Shape = buttonSpec.Shape,
+				Text = buttonSpec.Text or "",
+				Icon = buttonSpec.Icon,
+				Disabled = buttonSpec.Disabled,
+				LayoutOrder = index,
+				Parent = root,
+			})
+			-- Selection is handled here, so only the look of a toggle is used.
+			item._toggle = self._selection ~= nil
+			item._selected = self._selected[index] == true
+			item:_applyShape(true)
+			item:_applyTheme()
+			self:_bindGrowth(index, item)
+		end
+		self._maid:GiveTask(item.Activated:Connect(function()
+			self:_activate(index)
+		end))
+		self._items[index] = item
+	end
+	if self._connected then
+		self:_applyRadii(true)
+	end
+
+	if props.Parent then
+		root.Parent = props.Parent
+	end
+	return self
+end
+
+-- Standard groups: the pressed button grows, its neighbors shrink to
+-- keep the row's width (through their horizontal padding, on a spring).
+function ButtonGroup:_bindGrowth(index: number, item)
+	local base = item._spec.padding
+	local function setPadding(target, padding)
+		Motion.Animate(target._padding, {
+			PaddingLeft = UDim.new(0, padding),
+			PaddingRight = UDim.new(0, padding),
+		}, Motion.Spring.FastSpatial)
+	end
+	self._maid:GiveTask(item.Instance.InputBegan:Connect(function(input)
+		if not Common.IsPress(input) or item._disabled then
+			return
+		end
+		local width = item.Instance.AbsoluteSize.X / Common.EffectiveScale(item.Instance)
+		local growth = width * PRESSED_GROWTH
+		setPadding(item, base + growth / 2)
+		local neighbors = {}
+		for _, other in { self._items[index - 1], self._items[index + 1] } do
+			table.insert(neighbors, other)
+		end
+		for _, other in neighbors do
+			setPadding(other, math.max(other._spec.padding - growth / #neighbors / 2, 4))
+		end
+	end))
+	self._maid:GiveTask(item.Instance.InputEnded:Connect(function(input)
+		if Common.IsPress(input) then
+			for _, other in self._items do
+				setPadding(other, other._spec.padding)
+			end
+		end
+	end))
+end
+
+-- Connected groups: outer corners fully round; inner corners small, or
+-- fully round on a selected button.
+function ButtonGroup:_applyRadii(instant: boolean?)
+	local count = #self._items
+	local inner = UDim.new(0, CONNECTED_INNER[self._sizeName])
+	for index, item in self._items do
+		local selected = self._selected[index] == true
+		local innerRadius = if selected then ROUND else inner
+		local startRadius = if index == 1 then ROUND else innerRadius
+		local endRadius = if index == count then ROUND else innerRadius
+		item:SetRadii(startRadius, endRadius, instant)
+	end
+end
+
+function ButtonGroup:_activate(index: number)
+	self.Activated:Fire(index)
+	local mode = self._selection
+	if not mode then
+		return
+	end
+	-- (A standard group's Buttons flip their own look on a tap; _render
+	-- puts them back in line with the group's state either way.)
+	if mode == "Multi" then
+		if self._selected[index] and self._required and #self:_list() == 1 then
+			self:_render()
+			return
+		end
+		self._selected[index] = not self._selected[index] or nil
+	elseif self._selected[index] then
+		if self._required then
+			self:_render()
+			return
+		end
+		self._selected[index] = nil
+	else
+		table.clear(self._selected)
+		self._selected[index] = true
+	end
+	self:_render()
+	self.Changed:Fire(self:GetSelected())
+end
+
+function ButtonGroup:_render()
+	for index, item in self._items do
+		local selected = self._selected[index] == true
+		if self._connected then
+			item:SetSelected(selected)
+		elseif item._selected ~= selected then
+			item:SetSelected(selected)
+		end
+	end
+	if self._connected then
+		self:_applyRadii(false)
+	end
+end
+
+function ButtonGroup:_list()
+	local list = {}
+	for index in self._selected do
+		table.insert(list, index)
+	end
+	table.sort(list)
+	return list
+end
+
+-- Single selection: the selected index (or nil). Multi: a sorted list.
+function ButtonGroup:GetSelected()
+	local list = self:_list()
+	if self._selection == "Multi" then
+		return list
+	end
+	return list[1]
+end
+
+-- Sets a button's selected state without firing Changed.
+function ButtonGroup:SetSelected(index: number, selected: boolean?)
+	if selected == false then
+		self._selected[index] = nil
+	else
+		if self._selection ~= "Multi" then
+			table.clear(self._selected)
+		end
+		self._selected[index] = true
+	end
+	self:_render()
+end
+
+-- The button object at `index` (a Button, or a SidedButton when connected).
+function ButtonGroup:GetButton(index: number)
+	return self._items[index]
+end
+
+function ButtonGroup:SetTheme(theme)
+	self._theme = theme
+	for _, item in self._items do
+		item:SetTheme(theme)
+	end
+end
+
+function ButtonGroup:Destroy()
+	for _, item in self._items do
+		item:Destroy()
+	end
+	self._maid:Destroy()
+	self.Activated:DisconnectAll()
+	self.Changed:DisconnectAll()
+	self.Instance:Destroy()
+end
+
+return ButtonGroup
 end
 
 -- Components/Card.lua
@@ -467,6 +1227,270 @@ function Card:Destroy()
 end
 
 return Card
+end
+
+-- Components/Carousel.lua
+loaders[newNode("Carousel", N_Components)] = function(script, require)
+--[[
+	Material 3 Carousel: a horizontally scrolling row of image items.
+	"MultiBrowse" (default) shows large items, then a medium and a small one
+	peeking at the end; items grow as they scroll in and shrink as they
+	leave. "Hero" shows one large item and a small one. "Uncontained" keeps
+	every item the same width.
+
+	local carousel = MD3.Carousel.new({
+		Items = {
+			{ Image = "rbxassetid://...", Label = "Beach", Callback = function() end },
+			{ Image = "rbxassetid://...", Label = "Forest" },
+		},
+		Layout = "MultiBrowse",    -- | "Hero" | "Uncontained"
+		Height = 200,
+		Parent = frame,
+	})
+	carousel.Activated:Connect(function(index, item) end)
+
+	How it works: every item has a "virtual" spot as if all were large; a
+	few keylines (large ... large, medium, small, off-screen) map those spots
+	onto real positions and widths, interpolating in between, so items
+	morph smoothly as the row scrolls.
+]]
+local Root = script.Parent.Parent
+local Create = require(Root.Util.Create)
+local Maid = require(Root.Util.Maid)
+local Signal = require(Root.Util.Signal)
+local Theme = require(Root.Core.Theme)
+local Typography = require(Root.Core.Typography)
+local Shape = require(Root.Core.Shape)
+local Assets = require(Root.Executor.Assets)
+local Common = require(script.Parent.Common)
+
+local Carousel = {}
+Carousel.__index = Carousel
+
+local GAP = 8
+local SMALL = 56 -- small items: 40-56 px
+local CORNER = Shape.ExtraLarge -- md.comp.carousel-item.container-shape
+
+function Carousel.new(props)
+	props = props or {}
+	local self = setmetatable({}, Carousel)
+	self._maid = Maid.new()
+	self._theme = props.Theme or Theme.Default()
+	self._layout = props.Layout or "MultiBrowse"
+	self._height = props.Height or 200
+	self._largeWidth = props.ItemWidth
+	self._small = math.clamp(props.SmallWidth or SMALL, 40, 56)
+	self._entries = {}
+	self.Activated = Signal.new()
+
+	local root = Create("Frame") {
+		Name = props.Name or "MD3Carousel",
+		BackgroundTransparency = 1,
+		ClipsDescendants = true,
+		Size = props.Size or UDim2.new(1, 0, 0, self._height),
+		LayoutOrder = props.LayoutOrder or 0,
+	}
+	self.Instance = root
+
+	local scroller = Create("ScrollingFrame") {
+		Name = "Scroller",
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Size = UDim2.fromScale(1, 1),
+		CanvasSize = UDim2.new(0, 0, 0, 0),
+		CanvasPosition = Vector2.new(0, 0),
+		ScrollingDirection = Enum.ScrollingDirection.X,
+		ScrollBarThickness = 0,
+		ElasticBehavior = Enum.ElasticBehavior.Never,
+		Parent = root,
+	}
+	self._scroller = scroller
+	if self._layout == "Uncontained" then
+		scroller.AutomaticCanvasSize = Enum.AutomaticSize.X
+		Create("UIListLayout") {
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			FillDirection = Enum.FillDirection.Horizontal,
+			Padding = UDim.new(0, GAP),
+			Parent = scroller,
+		}
+	end
+
+	for index, item in props.Items or {} do
+		self:_buildItem(index, item)
+	end
+
+	self:_applyTheme()
+	self._maid:GiveTask(self._theme.Changed:Connect(function()
+		self:_applyTheme()
+	end))
+	if self._layout ~= "Uncontained" then
+		self._maid:GiveTask(scroller:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
+			self:_place()
+		end))
+		self._maid:GiveTask(scroller:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+			self:_arrange()
+		end))
+		self:_arrange()
+	end
+	if props.Parent then
+		root.Parent = props.Parent
+	end
+	return self
+end
+
+function Carousel:_buildItem(index: number, item)
+	local uncontained = self._layout == "Uncontained"
+	local image = Create("ImageButton") {
+		Name = item.Label or ("Item" .. index),
+		AutoButtonColor = false,
+		BorderSizePixel = 0,
+		Image = Assets.Resolve(item.Image),
+		ScaleType = Enum.ScaleType.Crop,
+		Size = UDim2.fromOffset(if uncontained then (self._largeWidth or 180) else 0, self._height),
+		LayoutOrder = index,
+		Parent = self._scroller,
+	}
+	Shape.Corner(CORNER, image)
+	local entry = { Image = image, Item = item }
+	if item.Label then
+		entry.Label = Create("TextLabel") {
+			Name = "Label",
+			BackgroundTransparency = 1,
+			AnchorPoint = Vector2.new(0, 1),
+			Position = UDim2.new(0, 16, 1, -12),
+			Size = UDim2.new(1, -32, 0, 24),
+			Text = item.Label,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			ZIndex = image.ZIndex + 1,
+			Parent = image,
+		}
+		Typography.Apply(entry.Label, "TitleMedium")
+	end
+	self._maid:GiveTask(image.Activated:Connect(function()
+		self.Activated:Fire(index, item)
+		if item.Callback then
+			task.spawn(item.Callback, item)
+		end
+	end))
+	table.insert(self._entries, entry)
+end
+
+function Carousel:_applyTheme()
+	local c = self._theme.Colors
+	for _, entry in self._entries do
+		entry.Image.BackgroundColor3 = c.SurfaceContainerHighest
+		if entry.Label then
+			entry.Label.TextColor3 = Color3.new(1, 1, 1) -- over the image
+		end
+	end
+end
+
+-- Works out the keylines for the current width.
+function Carousel:_arrange()
+	local scroller = self._scroller
+	local scale = Common.EffectiveScale(scroller)
+	local viewport = scroller.AbsoluteSize.X / scale -- in the scroller's own units
+	if viewport <= 0 then
+		return
+	end
+	local small = self._small
+	local large, count, medium
+	if self._layout == "Hero" then
+		count, medium = 1, 0
+		large = viewport - small - GAP
+	else
+		large = self._largeWidth or math.max(math.floor(viewport * 0.55), small * 2)
+		count = math.max(1, math.floor((viewport - small - 2 * GAP) / (large + GAP)))
+		-- [large gap] x count, medium, gap, small = viewport
+		medium = viewport - count * (large + GAP) - GAP - small
+		if medium < small then
+			-- No room for a medium item: stretch the large ones instead.
+			medium = 0
+			large = (viewport - small) / count - GAP
+		elseif medium > large then
+			medium = large
+		end
+	end
+	large = math.max(large, small)
+	self._large, self._count, self._medium, self._viewport = large, count, medium, viewport
+
+	-- Keylines: virtual center -> (real center, width).
+	local step = large + GAP
+	local keylines = {}
+	local function add(virtual, center, width)
+		table.insert(keylines, { virtual, center, width })
+	end
+	add(large / 2 - step, -small / 2 - GAP, small) -- leaving on the left
+	for i = 0, count - 1 do
+		add(large / 2 + i * step, large / 2 + i * step, large)
+	end
+	local nextVirtual = large / 2 + count * step
+	if medium > 0 then
+		add(nextVirtual, count * step + medium / 2, medium)
+		nextVirtual += step
+	end
+	add(nextVirtual, viewport - small / 2, small)
+	add(nextVirtual + step, viewport + small / 2 + GAP, small) -- entering on the right
+	self._keylines = keylines
+
+	-- Scroll until the last item reaches the last large spot.
+	local total = #self._entries
+	self._maxScroll = math.max(0, (total - count) * step)
+	scroller.CanvasSize = UDim2.fromOffset(viewport + self._maxScroll, 0)
+	self:_place()
+end
+
+function Carousel:_map(virtual: number): (number, number)
+	local keylines = self._keylines
+	local first, last = keylines[1], keylines[#keylines]
+	if virtual <= first[1] then
+		return first[2] - (first[1] - virtual), first[3]
+	elseif virtual >= last[1] then
+		return last[2] + (virtual - last[1]), last[3]
+	end
+	for i = 1, #keylines - 1 do
+		local a, b = keylines[i], keylines[i + 1]
+		if virtual >= a[1] and virtual <= b[1] then
+			local t = (virtual - a[1]) / math.max(b[1] - a[1], 1e-6)
+			return a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t
+		end
+	end
+	return virtual, self._large
+end
+
+-- Positions every item for the current scroll offset.
+function Carousel:_place()
+	if not self._keylines then
+		return
+	end
+	local scroll = self._scroller.CanvasPosition.X
+	local step = self._large + GAP
+	for index, entry in self._entries do
+		local virtual = (index - 1) * step + self._large / 2 - scroll
+		local center, width = self:_map(virtual)
+		local image = entry.Image
+		-- In canvas coordinates: the canvas itself moved by `scroll`.
+		image.Position = UDim2.fromOffset(scroll + center - width / 2, 0)
+		image.Size = UDim2.fromOffset(width, self._height)
+		if entry.Label then
+			entry.Label.Visible = width >= self._large * 0.6
+		end
+	end
+end
+
+function Carousel:SetTheme(theme)
+	self._theme = theme
+	self:_applyTheme()
+end
+
+function Carousel:Destroy()
+	self._maid:Destroy()
+	self.Activated:DisconnectAll()
+	self.Instance:Destroy()
+end
+
+return Carousel
 end
 
 -- Components/Checkbox.lua
@@ -899,6 +1923,900 @@ function Chip:Destroy()
 end
 
 return Chip
+end
+
+-- Components/Common.lua
+loaders[newNode("Common", N_Components)] = function(script, require)
+-- Small helpers the components share: icons that are either a Material icon
+-- name or an image, press feedback (state layer + ripple), and placing
+-- popups (menus, tooltips, sheets) on the ScreenGui above everything else.
+local TweenService = game:GetService("TweenService")
+
+local Root = script.Parent.Parent
+local Create = require(Root.Util.Create)
+local Motion = require(Root.Core.Motion)
+local Ripple = require(Root.Core.Ripple)
+local Icons = require(Root.Core.Icons)
+local Assets = require(Root.Executor.Assets)
+
+local Common = {}
+
+-- An icon: a Material icon name (drawn as a glyph / sprite, see Icons) or
+-- an image (rbxassetid, URL, file). Returns the label / image. `props` are
+-- set on it; Managed = false keeps Icons from showing / hiding a glyph
+-- (for icons the component shows and hides itself).
+function Common.Icon(name, size: number, parent: Instance?, props): GuiObject
+	props = props or {}
+	local managed = props.Managed ~= false
+	local icon
+	if Assets.IsImage(name) then
+		icon = Create("ImageLabel") {
+			Name = props.Name or "Icon",
+			BackgroundTransparency = 1,
+			Size = UDim2.fromOffset(size, size),
+			Image = Assets.Resolve(name),
+			ScaleType = Enum.ScaleType.Fit,
+		}
+	else
+		icon = Create("TextLabel") {
+			Name = props.Name or "Icon",
+			BackgroundTransparency = 1,
+			Size = UDim2.fromOffset(size, size),
+			TextSize = size,
+			Font = Enum.Font.GothamMedium,
+		}
+		Icons.Apply(icon, name or "", managed)
+	end
+	for key, value in props do
+		if key ~= "Name" and key ~= "Managed" then
+			icon[key] = value
+		end
+	end
+	icon.Parent = parent
+	return icon
+end
+
+-- Swaps the icon shown by Common.Icon (only between icons of the same kind).
+function Common.SetIcon(icon: GuiObject, name, managed: boolean?)
+	if icon:IsA("ImageLabel") then
+		icon.Image = Assets.Resolve(name)
+	else
+		Icons.Apply(icon, name or "", managed ~= false)
+	end
+end
+
+-- Colors an icon from Common.Icon (optionally with a transparency).
+function Common.SetIconColor(icon: GuiObject?, color: Color3, transparency: number?)
+	if not icon then
+		return
+	end
+	if icon:IsA("ImageLabel") then
+		icon.ImageColor3 = color
+		icon.ImageTransparency = transparency or 0
+	else
+		icon.TextColor3 = color
+		icon.TextTransparency = transparency or 0
+	end
+end
+
+-- Sets `props` on `instance`, tweened (Short2, standard) unless `instant`.
+function Common.Set(instance: Instance, props, instant: boolean?, tweenInfo: TweenInfo?)
+	if instant then
+		for key, value in props do
+			instance[key] = value
+		end
+	else
+		TweenService:Create(instance, tweenInfo or Motion.Standard(Motion.Duration.Short2), props):Play()
+	end
+end
+
+function Common.IsPress(input): boolean
+	return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
+end
+
+--[[
+	Hover / press state layer + ripple on a clickable surface.
+	opts.Surface: where the ripples go (default: the button)
+	opts.Color: function returning the ripple color
+	opts.Disabled: function returning true while presses should be ignored
+	opts.OnPress / opts.OnRelease: called with the input
+]]
+function Common.BindPress(maid, button: GuiButton, layer, opts)
+	opts = opts or {}
+	local function disabled()
+		return opts.Disabled ~= nil and opts.Disabled()
+	end
+	maid:GiveTask(button.MouseEnter:Connect(function()
+		if not disabled() then
+			layer:SetState("Hover", true)
+		end
+	end))
+	maid:GiveTask(button.MouseLeave:Connect(function()
+		layer:SetState("Hover", false)
+		layer:SetState("Pressed", false)
+	end))
+	maid:GiveTask(button.InputBegan:Connect(function(input)
+		if Common.IsPress(input) and not disabled() then
+			layer:SetState("Pressed", true)
+			local color = if opts.Color then opts.Color() else layer.Instance.BackgroundColor3
+			Ripple.Emit(opts.Surface or button, input, color)
+			if opts.OnPress then
+				opts.OnPress(input)
+			end
+		end
+	end))
+	maid:GiveTask(button.InputEnded:Connect(function(input)
+		if Common.IsPress(input) then
+			layer:SetState("Pressed", false)
+			if opts.OnRelease then
+				opts.OnRelease(input)
+			end
+		end
+	end))
+end
+
+-- The ScreenGui (or other LayerCollector) `gui` is drawn in, or nil.
+function Common.LayerOf(gui: Instance?): Instance?
+	local node = gui
+	while node do
+		if node:IsA("LayerCollector") or node.ClassName == "ScreenGui" then
+			return node
+		end
+		node = node.Parent
+	end
+	return nil
+end
+
+-- Top-left of `gui` relative to `layer`, in the layer's pixels (screen
+-- pixels: a ScreenGui has no UIScale of its own).
+function Common.PositionIn(gui: GuiObject, layer: Instance): Vector2
+	local origin = layer.AbsolutePosition
+	return Vector2.new(gui.AbsolutePosition.X - origin.X, gui.AbsolutePosition.Y - origin.Y)
+end
+
+-- True when the screen point lies on `gui`.
+function Common.Contains(gui: GuiObject, point): boolean
+	local pos, size = gui.AbsolutePosition, gui.AbsoluteSize
+	return point.X >= pos.X and point.X <= pos.X + size.X and point.Y >= pos.Y and point.Y <= pos.Y + size.Y
+end
+
+-- A full-screen dimming layer for modal surfaces (dialogs, sheets,
+-- drawers). A TextButton, so clicks on it don't reach what's behind;
+-- `onClick` (optional) runs on a click.
+function Common.Scrim(parent: Instance?, zIndex: number, onClick: (() -> ())?, maid)
+	local scrim = Create("TextButton") {
+		Name = "Scrim",
+		AutoButtonColor = false,
+		Text = "",
+		BackgroundColor3 = Color3.new(0, 0, 0),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = zIndex,
+		Parent = parent,
+	}
+	if onClick then
+		local connection = scrim.Activated:Connect(onClick)
+		if maid then
+			maid:GiveTask(connection)
+		end
+	end
+	return scrim
+end
+
+-- The UIScale factor `gui` is drawn at (product of its ancestors' UIScales).
+function Common.EffectiveScale(gui: Instance?): number
+	local scale = 1
+	local node = gui
+	while node do
+		local uiScale = node:FindFirstChildOfClass("UIScale")
+		if uiScale then
+			scale *= uiScale.Scale
+		end
+		node = node.Parent
+	end
+	return math.max(scale, 0.001)
+end
+
+return Common
+end
+
+-- Components/DatePicker.lua
+loaders[newNode("DatePicker", N_Components)] = function(script, require)
+--[[
+	Material 3 Date picker. "Modal" (default): a dialog with a headline of
+	the chosen date, a month grid and Cancel / OK. "Docked": the same
+	calendar as a small popup under a field (pass Anchor to :Show).
+	Range = true picks a start and an end date.
+
+	local picker = MD3.DatePicker.new({
+		Title = "Select date",
+		Value = { Year = 2026, Month = 11, Day = 30 },   -- default: today
+		Range = false,
+		Parent = screenGui,
+	})
+	picker.Confirmed:Connect(function(date) print(date.Year, date.Month, date.Day) end)
+	-- Range: Confirmed(startDate, endDate)
+	picker:Show()
+
+	Names default to English; pass MonthNames (12) / WeekdayNames (7, from
+	Sunday) to localize, and FirstDayOfWeek = 2 to start weeks on Monday.
+]]
+local TweenService = game:GetService("TweenService")
+
+local Root = script.Parent.Parent
+local Create = require(Root.Util.Create)
+local Maid = require(Root.Util.Maid)
+local Signal = require(Root.Util.Signal)
+local Theme = require(Root.Core.Theme)
+local Typography = require(Root.Core.Typography)
+local Shape = require(Root.Core.Shape)
+local Motion = require(Root.Core.Motion)
+local Elevation = require(Root.Core.Elevation)
+local StateLayer = require(Root.Core.StateLayer)
+local Common = require(script.Parent.Common)
+local Button = require(script.Parent.Button)
+
+local DatePicker = {}
+DatePicker.__index = DatePicker
+
+local WIDTH = 360
+local CELL = 48 -- grid cell; the day circle is 40
+local DAY = 40
+local MONTHS = { "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" }
+local WEEKDAYS = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" }
+
+local function isLeap(year: number): boolean
+	return (year % 4 == 0 and year % 100 ~= 0) or year % 400 == 0
+end
+
+local function daysIn(year: number, month: number): number
+	local days = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 }
+	if month == 2 and isLeap(year) then
+		return 29
+	end
+	return days[month]
+end
+
+-- 0 = Sunday .. 6 = Saturday (Sakamoto's method).
+local function weekday(year: number, month: number, day: number): number
+	local t = { 0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4 }
+	if month < 3 then
+		year -= 1
+	end
+	return (year + year // 4 - year // 100 + year // 400 + t[month] + day) % 7
+end
+
+-- The first `count` characters of `text` (UTF-8 aware, so localized
+-- names don't get cut mid-character).
+local function prefix(text: string, count: number): string
+	local stop = utf8.offset(text, count + 1)
+	return if stop then string.sub(text, 1, stop - 1) else text
+end
+
+local function key(date): number
+	return date.Year * 10000 + date.Month * 100 + date.Day
+end
+
+local function toDate(value)
+	if type(value) == "number" then
+		local t = os.date("*t", value)
+		return { Year = t.year, Month = t.month, Day = t.day }
+	elseif type(value) == "table" and value.Year then
+		return { Year = value.Year, Month = value.Month, Day = value.Day }
+	end
+	return nil
+end
+
+local function today()
+	local t = os.date("*t")
+	return { Year = t.year, Month = t.month, Day = t.day }
+end
+
+DatePicker.DaysInMonth = daysIn
+DatePicker.Weekday = weekday
+
+function DatePicker.new(props)
+	props = props or {}
+	local self = setmetatable({}, DatePicker)
+	self._maid = Maid.new()
+	self._theme = props.Theme or Theme.Default()
+	self._docked = props.Variant == "Docked"
+	self._range = props.Range == true
+	self._months = props.MonthNames or MONTHS
+	self._weekdays = props.WeekdayNames or WEEKDAYS
+	self._firstDay = (props.FirstDayOfWeek or 1) - 1 -- 0 = Sunday
+	self._minYear = props.MinYear or 1900
+	self._maxYear = props.MaxYear or 2100
+	self._today = today()
+	self._buttons = {}
+	self.IsOpen = false
+	self.Confirmed = Signal.new()
+	self.Dismissed = Signal.new()
+
+	local value = toDate(props.Value) or (if self._range then nil else table.clone(self._today))
+	self._value = value
+	self._start = toDate(props.Start)
+	self._finish = toDate(props.End)
+	local shown = value or self._start or self._today
+	self._year, self._month = shown.Year, shown.Month
+	self._yearMode = false
+
+	-- Full-screen holder: scrim (modal) / click catcher (docked) + the card.
+	local root = Create("Frame") {
+		Name = props.Name or "MD3DatePicker",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		Visible = false,
+		ZIndex = props.ZIndex or 900,
+	}
+	self.Instance = root
+	self._maid:GiveTask(root)
+	self._scrim = Common.Scrim(root, root.ZIndex, function()
+		self:Hide()
+	end, self._maid)
+
+	local card = Create("TextButton") { -- a button so taps on it don't reach the scrim
+		Name = "Card",
+		AutoButtonColor = false,
+		Text = "",
+		BorderSizePixel = 0,
+		AnchorPoint = if self._docked then Vector2.new(0, 0) else Vector2.new(0.5, 0.5),
+		Position = if self._docked then UDim2.fromOffset(0, 0) else UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(WIDTH, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		ZIndex = root.ZIndex + 1,
+		Parent = root,
+	}
+	Shape.Corner(if self._docked then Shape.Large else Shape.ExtraLarge, card)
+	Create("UIListLayout") { SortOrder = Enum.SortOrder.LayoutOrder, Parent = card }
+	Create("UIPadding") { PaddingBottom = UDim.new(0, 8), Parent = card }
+	self._card = card
+	local z = card.ZIndex
+
+	-- Header (modal only): supporting text + the chosen date.
+	if not self._docked then
+		local header = Create("Frame") {
+			Name = "Header",
+			BackgroundTransparency = 1,
+			Size = UDim2.new(1, 0, 0, if self._range then 128 else 120),
+			LayoutOrder = 1,
+			ZIndex = z,
+			Parent = card,
+		}
+		Create("UIPadding") {
+			PaddingLeft = UDim.new(0, 24),
+			PaddingRight = UDim.new(0, 12),
+			PaddingTop = UDim.new(0, 16),
+			PaddingBottom = UDim.new(0, 12),
+			Parent = header,
+		}
+		self._supporting = Create("TextLabel") {
+			Name = "Supporting",
+			BackgroundTransparency = 1,
+			Size = UDim2.new(1, 0, 0, 20),
+			Text = props.Title or (if self._range then "Select dates" else "Select date"),
+			TextXAlignment = Enum.TextXAlignment.Left,
+			ZIndex = z,
+			Parent = header,
+		}
+		Typography.Apply(self._supporting, "LabelLarge")
+		self._headline = Create("TextLabel") {
+			Name = "Headline",
+			BackgroundTransparency = 1,
+			AnchorPoint = Vector2.new(0, 1),
+			Position = UDim2.fromScale(0, 1),
+			Size = UDim2.new(1, 0, 0, 40),
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			ZIndex = z,
+			Parent = header,
+		}
+		Typography.Apply(self._headline, if self._range then "TitleLarge" else "HeadlineLarge")
+		self._headerDivider = Create("Frame") {
+			Name = "Divider",
+			BorderSizePixel = 0,
+			Size = UDim2.new(1, 0, 0, 1),
+			LayoutOrder = 2,
+			ZIndex = z,
+			Parent = card,
+		}
+	end
+
+	-- Controls: "Month Year v" ... < >
+	local controls = Create("Frame") {
+		Name = "Controls",
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, 56),
+		LayoutOrder = 3,
+		ZIndex = z,
+		Parent = card,
+	}
+	Create("UIPadding") { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), Parent = controls }
+	local monthButton = Create("TextButton") {
+		Name = "MonthYear",
+		AutoButtonColor = false,
+		Text = "",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.fromScale(0, 0.5),
+		Size = UDim2.fromOffset(0, 40),
+		AutomaticSize = Enum.AutomaticSize.X,
+		ZIndex = z,
+		Parent = controls,
+	}
+	Shape.Corner(Shape.Full, monthButton)
+	local monthContent = Create("Frame") {
+		Name = "Content",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(0, 1),
+		AutomaticSize = Enum.AutomaticSize.X,
+		ZIndex = z + 3,
+		Parent = monthButton,
+	}
+	Create("UIPadding") { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 8), Parent = monthContent }
+	Create("UIListLayout") {
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		FillDirection = Enum.FillDirection.Horizontal,
+		VerticalAlignment = Enum.VerticalAlignment.Center,
+		Padding = UDim.new(0, 8),
+		Parent = monthContent,
+	}
+	self._monthLabel = Create("TextLabel") {
+		Name = "Label",
+		BackgroundTransparency = 1,
+		AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.fromScale(0, 1),
+		LayoutOrder = 1,
+		ZIndex = z + 3,
+		Parent = monthContent,
+	}
+	Typography.Apply(self._monthLabel, "LabelLarge")
+	self._monthArrow = Common.Icon("arrow_drop_down", 18, monthContent, { LayoutOrder = 2, ZIndex = z + 3 })
+	self._monthLayer = StateLayer.new(monthButton, Color3.new(1, 1, 1), Shape.Full)
+	self._maid:GiveTask(self._monthLayer)
+	Common.BindPress(self._maid, monthButton, self._monthLayer)
+	self._maid:GiveTask(monthButton.Activated:Connect(function()
+		self:_setYearMode(not self._yearMode)
+	end))
+
+	local function chevron(name, icon, x, delta)
+		local btn = Create("TextButton") {
+			Name = name,
+			AutoButtonColor = false,
+			Text = "",
+			BackgroundTransparency = 1,
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.new(1, x, 0.5, 0),
+			Size = UDim2.fromOffset(48, 48),
+			ZIndex = z,
+			Parent = controls,
+		}
+		Shape.Corner(Shape.Full, btn)
+		local glyph = Common.Icon(icon, 24, btn, {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			ZIndex = z + 3,
+		})
+		local layer = StateLayer.new(btn, Color3.new(1, 1, 1), Shape.Full)
+		self._maid:GiveTask(layer)
+		Common.BindPress(self._maid, btn, layer)
+		self._maid:GiveTask(btn.Activated:Connect(function()
+			self:_shiftMonth(delta)
+		end))
+		return { Button = btn, Icon = glyph, Layer = layer }
+	end
+	self._prev = chevron("Previous", "chevron_left", -48, -1)
+	self._next = chevron("Next", "chevron_right", 0, 1)
+
+	-- Calendar: weekday initials + a 6 x 7 grid of days.
+	local calendar = Create("Frame") {
+		Name = "Calendar",
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, CELL * 7),
+		LayoutOrder = 4,
+		ZIndex = z,
+		Parent = card,
+	}
+	self._calendar = calendar
+	local gridLeft = (WIDTH - CELL * 7) / 2
+	self._weekdayLabels = {}
+	for column = 0, 6 do
+		local label = Create("TextLabel") {
+			Name = "Weekday" .. column,
+			BackgroundTransparency = 1,
+			Position = UDim2.fromOffset(gridLeft + column * CELL, 0),
+			Size = UDim2.fromOffset(CELL, CELL),
+			ZIndex = z,
+			Parent = calendar,
+		}
+		Typography.Apply(label, "BodyLarge")
+		table.insert(self._weekdayLabels, label)
+	end
+	self._cells = {}
+	for index = 0, 41 do
+		local row, column = index // 7, index % 7
+		local cell = Create("Frame") {
+			Name = "Cell" .. index,
+			BackgroundTransparency = 1,
+			Position = UDim2.fromOffset(gridLeft + column * CELL, CELL * (row + 1)),
+			Size = UDim2.fromOffset(CELL, CELL),
+			ZIndex = z,
+			Parent = calendar,
+		}
+		-- Range highlight: a band across the cell (or half of it at the ends).
+		local band = Create("Frame") {
+			Name = "Band",
+			BorderSizePixel = 0,
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.fromScale(0, 0.5),
+			Size = UDim2.new(1, 0, 0, DAY),
+			Visible = false,
+			ZIndex = z,
+			Parent = cell,
+		}
+		local day = Create("TextButton") {
+			Name = "Day",
+			AutoButtonColor = false,
+			BackgroundTransparency = 1,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(DAY, DAY),
+			Text = "",
+			ZIndex = z + 1,
+			Parent = cell,
+		}
+		Shape.Corner(Shape.Full, day)
+		Typography.Apply(day, "BodyLarge")
+		local stroke = Create("UIStroke") {
+			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+			Thickness = 1,
+			Enabled = false,
+			Parent = day,
+		}
+		local layer = StateLayer.new(day, Color3.new(1, 1, 1), Shape.Full)
+		self._maid:GiveTask(layer)
+		local entry = { Cell = cell, Band = band, Day = day, Stroke = stroke, Layer = layer }
+		Common.BindPress(self._maid, day, layer, {
+			Disabled = function()
+				return entry.Date == nil
+			end,
+		})
+		self._maid:GiveTask(day.Activated:Connect(function()
+			if entry.Date then
+				self:_pick(entry.Date)
+			end
+		end))
+		table.insert(self._cells, entry)
+	end
+
+	-- Year selection: replaces the calendar while open.
+	local years = Create("ScrollingFrame") {
+		Name = "Years",
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Size = UDim2.fromScale(1, 1),
+		CanvasSize = UDim2.new(0, 0, 0, 0),
+		CanvasPosition = Vector2.new(0, 0),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+		ScrollBarThickness = 3,
+		Visible = false,
+		ZIndex = z,
+		Parent = calendar,
+	}
+	Create("UIGridLayout") {
+		CellSize = UDim2.fromOffset(72, 36),
+		CellPadding = UDim2.fromOffset(32, 16),
+		HorizontalAlignment = Enum.HorizontalAlignment.Center,
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		Parent = years,
+	}
+	Create("UIPadding") { PaddingTop = UDim.new(0, 8), Parent = years }
+	self._yearsFrame = years
+	self._yearButtons = {}
+	for year = self._minYear, self._maxYear do
+		local btn = Create("TextButton") {
+			Name = tostring(year),
+			AutoButtonColor = false,
+			BorderSizePixel = 0,
+			BackgroundTransparency = 1,
+			Text = tostring(year),
+			LayoutOrder = year,
+			ZIndex = z,
+			Parent = years,
+		}
+		Shape.Corner(Shape.Full, btn)
+		Typography.Apply(btn, "BodyLarge")
+		self._maid:GiveTask(btn.Activated:Connect(function()
+			self._year = year
+			self:_setYearMode(false)
+		end))
+		self._yearButtons[year] = btn
+	end
+
+	-- Actions
+	local actions = Create("Frame") {
+		Name = "Actions",
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, 48),
+		LayoutOrder = 5,
+		ZIndex = z,
+		Parent = card,
+	}
+	Create("UIPadding") { PaddingRight = UDim.new(0, 12), Parent = actions }
+	Create("UIListLayout") {
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		FillDirection = Enum.FillDirection.Horizontal,
+		HorizontalAlignment = Enum.HorizontalAlignment.Right,
+		VerticalAlignment = Enum.VerticalAlignment.Center,
+		Padding = UDim.new(0, 8),
+		Parent = actions,
+	}
+	local cancel = Button.new({ Text = props.CancelText or "Cancel", Variant = "Text", Theme = self._theme, LayoutOrder = 1, Parent = actions })
+	local ok = Button.new({ Text = props.ConfirmText or "OK", Variant = "Text", Theme = self._theme, LayoutOrder = 2, Parent = actions })
+	self._buttons = { cancel, ok }
+	cancel.Activated:Connect(function()
+		self:Hide()
+	end)
+	ok.Activated:Connect(function()
+		self:_confirm()
+	end)
+
+	self:_render()
+	self._maid:GiveTask(self._theme.Changed:Connect(function()
+		self:_render()
+	end))
+	if props.Parent then
+		root.Parent = props.Parent
+	end
+	return self
+end
+
+function DatePicker:_shiftMonth(delta: number)
+	local month = self._month + delta
+	local year = self._year
+	if month < 1 then
+		month, year = 12, year - 1
+	elseif month > 12 then
+		month, year = 1, year + 1
+	end
+	if year < self._minYear or year > self._maxYear then
+		return
+	end
+	self._month, self._year = month, year
+	self:_render()
+end
+
+function DatePicker:_setYearMode(on: boolean)
+	self._yearMode = on
+	self._yearsFrame.Visible = on
+	for _, entry in self._cells do
+		entry.Cell.Visible = not on
+	end
+	for _, label in self._weekdayLabels do
+		label.Visible = not on
+	end
+	self._prev.Button.Visible = not on
+	self._next.Button.Visible = not on
+	Common.Set(self._monthArrow, { Rotation = if on then 180 else 0 })
+	if on then
+		-- Bring the shown year into view (rows of 3, 52 px apart).
+		local row = (self._year - self._minYear) // 3
+		self._yearsFrame.CanvasPosition = Vector2.new(0, math.max(0, row * 52 - 104))
+	end
+	self:_render()
+end
+
+function DatePicker:_pick(date)
+	if self._range then
+		if not self._start or self._finish or key(date) < key(self._start) then
+			self._start, self._finish = date, nil
+		else
+			self._finish = date
+		end
+	else
+		self._value = date
+	end
+	self:_render()
+end
+
+function DatePicker:_confirm()
+	if self._range then
+		if not self._start then
+			return
+		end
+		self.Confirmed:Fire(table.clone(self._start), table.clone(self._finish or self._start))
+	elseif self._value then
+		self.Confirmed:Fire(table.clone(self._value))
+	end
+	self:Hide()
+end
+
+function DatePicker:_headlineText(): string
+	local function short(date)
+		return `{prefix(self._months[date.Month], 3)} {date.Day}`
+	end
+	if self._range then
+		if not self._start then
+			return "Start date – End date"
+		end
+		return `{short(self._start)} – {if self._finish then short(self._finish) else "End date"}`
+	end
+	local date = self._value
+	if not date then
+		return "Selected date"
+	end
+	local wd = self._weekdays[weekday(date.Year, date.Month, date.Day) + 1]
+	return `{prefix(wd, 3)}, {short(date)}`
+end
+
+function DatePicker:_render()
+	local c = self._theme.Colors
+	self._card.BackgroundColor3 = c.SurfaceContainerHigh
+	self._scrim.BackgroundColor3 = c.Scrim
+	if self._headline then
+		self._supporting.TextColor3 = c.OnSurfaceVariant
+		self._headline.TextColor3 = c.OnSurfaceVariant
+		self._headline.Text = self:_headlineText()
+		self._headerDivider.BackgroundColor3 = c.OutlineVariant
+	end
+	self._monthLabel.Text = `{self._months[self._month]} {self._year}`
+	self._monthLabel.TextColor3 = c.OnSurfaceVariant
+	Common.SetIconColor(self._monthArrow, c.OnSurfaceVariant)
+	self._monthLayer:SetColor(c.OnSurfaceVariant)
+	for _, chevron in { self._prev, self._next } do
+		Common.SetIconColor(chevron.Icon, c.OnSurfaceVariant)
+		chevron.Layer:SetColor(c.OnSurfaceVariant)
+	end
+
+	for column = 0, 6 do
+		local label = self._weekdayLabels[column + 1]
+		local name = self._weekdays[(column + self._firstDay) % 7 + 1]
+		label.Text = prefix(name, 1)
+		label.TextColor3 = c.OnSurface
+	end
+
+	local year, month = self._year, self._month
+	local offset = (weekday(year, month, 1) - self._firstDay) % 7
+	local count = daysIn(year, month)
+	local todayKey = key(self._today)
+	local selectedKey = self._value and key(self._value)
+	local startKey = self._start and key(self._start)
+	local finishKey = self._finish and key(self._finish)
+	for index, entry in self._cells do
+		local dayNumber = index - offset
+		local inMonth = dayNumber >= 1 and dayNumber <= count
+		local day = entry.Day
+		if not inMonth then
+			entry.Date = nil
+			day.Text = ""
+			day.BackgroundTransparency = 1
+			entry.Stroke.Enabled = false
+			entry.Band.Visible = false
+		else
+			local date = { Year = year, Month = month, Day = dayNumber }
+			entry.Date = date
+			local k = key(date)
+			local selected = k == selectedKey or k == startKey or k == finishKey
+			local inRange = startKey and finishKey and k > startKey and k < finishKey
+			day.Text = tostring(dayNumber)
+			day.BackgroundColor3 = c.Primary
+			day.BackgroundTransparency = if selected then 0 else 1
+			entry.Stroke.Enabled = k == todayKey and not selected
+			entry.Stroke.Color = c.Primary
+			local textColor
+			if selected then
+				textColor = c.OnPrimary
+			elseif inRange then
+				textColor = c.OnSecondaryContainer
+			elseif k == todayKey then
+				textColor = c.Primary
+			else
+				textColor = c.OnSurface
+			end
+			day.TextColor3 = textColor
+			entry.Layer:SetColor(textColor)
+			-- The range band: full width inside, half width at the ends.
+			local band = entry.Band
+			band.BackgroundColor3 = c.SecondaryContainer
+			if inRange then
+				band.Visible = true
+				band.Position = UDim2.fromScale(0, 0.5)
+				band.Size = UDim2.new(1, 0, 0, DAY)
+			elseif startKey and finishKey and startKey ~= finishKey and (k == startKey or k == finishKey) then
+				band.Visible = true
+				band.Position = UDim2.fromScale(if k == startKey then 0.5 else 0, 0.5)
+				band.Size = UDim2.new(0.5, 0, 0, DAY)
+			else
+				band.Visible = false
+			end
+		end
+	end
+
+	for y, btn in self._yearButtons do
+		local selected = y == self._year
+		btn.BackgroundColor3 = c.Primary
+		btn.BackgroundTransparency = if selected then 0 else 1
+		btn.TextColor3 = if selected then c.OnPrimary else c.OnSurfaceVariant
+	end
+end
+
+-- Opens the picker. Docked pickers open under `anchor` (a GuiObject).
+function DatePicker:Show(anchor: GuiObject?)
+	local root, card = self.Instance, self._card
+	if self._docked and anchor then
+		local layer = Common.LayerOf(anchor)
+		if layer then
+			root.Parent = layer
+			local pos = Common.PositionIn(anchor, layer)
+			local x = math.clamp(pos.X, 8, math.max(8, layer.AbsoluteSize.X - WIDTH - 8))
+			card.Position = UDim2.fromOffset(x, pos.Y + anchor.AbsoluteSize.Y + 4)
+		end
+	end
+	if not root.Parent then
+		warn("[MD3] DatePicker:Show needs props.Parent (or an anchor for a docked picker)")
+		return
+	end
+	self.IsOpen = true
+	self._today = today()
+	self:_setYearMode(false)
+	root.Visible = true
+	self._scrim.BackgroundTransparency = 1
+	if not self._docked then
+		TweenService:Create(self._scrim, Motion.Standard(Motion.Duration.Short3), { BackgroundTransparency = 0.68 }):Play()
+	end
+	Elevation.Apply(card, 3, self._theme.Colors.Shadow, if self._docked then Shape.Large else Shape.ExtraLarge)
+end
+
+function DatePicker:Hide()
+	if not self.IsOpen then
+		return
+	end
+	self.IsOpen = false
+	Elevation.Remove(self._card)
+	self.Instance.Visible = false
+	self.Dismissed:Fire()
+end
+
+-- The selected date ({ Year, Month, Day }), or start and end for a range.
+function DatePicker:GetValue()
+	if self._range then
+		return self._start, self._finish
+	end
+	return self._value
+end
+
+function DatePicker:SetValue(value, finish)
+	if self._range then
+		self._start, self._finish = toDate(value), toDate(finish)
+	else
+		self._value = toDate(value)
+	end
+	local shown = (if self._range then self._start else self._value) or self._today
+	self._year, self._month = shown.Year, shown.Month
+	self:_render()
+end
+
+function DatePicker:SetTheme(theme)
+	self._theme = theme
+	self:_render()
+	for _, btn in self._buttons do
+		btn:SetTheme(theme)
+	end
+end
+
+function DatePicker:Destroy()
+	Elevation.Remove(self._card)
+	for _, btn in self._buttons do
+		btn:Destroy()
+	end
+	self._maid:Destroy()
+	self.Confirmed:DisconnectAll()
+	self.Dismissed:DisconnectAll()
+end
+
+return DatePicker
 end
 
 -- Components/Dialog.lua
@@ -1356,6 +3274,314 @@ end
 return FAB
 end
 
+-- Components/FABMenu.lua
+loaders[newNode("FABMenu", N_Components)] = function(script, require)
+--[[
+	Material 3 Expressive FAB menu: a FAB that opens a short stack of
+	related actions above it and turns into a round close button.
+
+	local fabMenu = MD3.FABMenu.new({
+		Icon = "add",
+		Items = {
+			{ Text = "Message", Icon = "chat", Callback = function() end },
+			{ Text = "Call", Icon = "call" },
+		},
+		Color = "Primary",          -- Primary | Secondary | Tertiary
+		Parent = screenGui,          -- sits bottom-right (Position / AnchorPoint to move it)
+	})
+	fabMenu.Selected:Connect(function(item, index) end)
+]]
+local TweenService = game:GetService("TweenService")
+
+local Root = script.Parent.Parent
+local Create = require(Root.Util.Create)
+local Maid = require(Root.Util.Maid)
+local Signal = require(Root.Util.Signal)
+local Theme = require(Root.Core.Theme)
+local Typography = require(Root.Core.Typography)
+local Shape = require(Root.Core.Shape)
+local Motion = require(Root.Core.Motion)
+local Elevation = require(Root.Core.Elevation)
+local StateLayer = require(Root.Core.StateLayer)
+local Common = require(script.Parent.Common)
+
+local FABMenu = {}
+FABMenu.__index = FABMenu
+
+local FAB_SIZE = 56
+local ITEM_HEIGHT = 56
+local STAGGER = 0.03
+
+local function colorsFor(theme, color: string)
+	local c = theme.Colors
+	-- md.comp.fab-menu.<color>.*: the list items use the container role,
+	-- the close button the strong role.
+	return {
+		fab = c[color .. "Container"],
+		onFab = c["On" .. color .. "Container"],
+		close = c[color],
+		onClose = c["On" .. color],
+		item = c[color .. "Container"],
+		onItem = c["On" .. color .. "Container"],
+	}
+end
+
+function FABMenu.new(props)
+	props = props or {}
+	local self = setmetatable({}, FABMenu)
+	self._maid = Maid.new()
+	self._theme = props.Theme or Theme.Default()
+	self._color = props.Color or "Primary"
+	self._icon = props.Icon or "add"
+	self._entries = {}
+	self.IsOpen = false
+	self.Selected = Signal.new()
+	self.Opened = Signal.new()
+	self.Closed = Signal.new()
+
+	local root = Create("Frame") {
+		Name = props.Name or "MD3FABMenu",
+		BackgroundTransparency = 1,
+		AnchorPoint = props.AnchorPoint or Vector2.new(1, 1),
+		Position = props.Position or UDim2.new(1, -16, 1, -16),
+		Size = UDim2.fromOffset(0, 0),
+		AutomaticSize = Enum.AutomaticSize.XY,
+		ZIndex = props.ZIndex or 50,
+	}
+	Create("UIListLayout") {
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		FillDirection = Enum.FillDirection.Vertical,
+		HorizontalAlignment = Enum.HorizontalAlignment.Right,
+		VerticalAlignment = Enum.VerticalAlignment.Bottom,
+		Padding = UDim.new(0, 4),
+		Parent = root,
+	}
+	self.Instance = root
+
+	for index, item in props.Items or {} do
+		self:_buildItem(index, item, #props.Items)
+	end
+
+	-- The FAB / close button, below the items. Its slot in the list is a
+	-- plain frame, so its shadow (a sibling) stays out of the layout.
+	local fabSlot = Create("Frame") {
+		Name = "FABSlot",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromOffset(FAB_SIZE, FAB_SIZE + 4), -- 8 px below the items (4 + list padding)
+		LayoutOrder = 1000,
+		Parent = root,
+	}
+	local fab = Create("TextButton") {
+		Name = "FAB",
+		AutoButtonColor = false,
+		Text = "",
+		BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.fromScale(0, 1),
+		Size = UDim2.fromOffset(FAB_SIZE, FAB_SIZE),
+		ZIndex = root.ZIndex + 1,
+		Parent = fabSlot,
+	}
+	self._fabCorner = Shape.Corner(Shape.Large, fab)
+	self._fab = fab
+	self._fabIcon = Common.Icon(self._icon, 24, fab, {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		ZIndex = fab.ZIndex + 3,
+	})
+	self._fabLayer = StateLayer.new(fab, Color3.new(1, 1, 1), Shape.Large)
+	self._fabLayerCorner = self._fabLayer.Instance:FindFirstChildOfClass("UICorner")
+	self._maid:GiveTask(self._fabLayer)
+	Common.BindPress(self._maid, fab, self._fabLayer)
+	self._maid:GiveTask(fab.Activated:Connect(function()
+		self:Toggle()
+	end))
+
+	self:_render(true)
+	self._maid:GiveTask(self._theme.Changed:Connect(function()
+		self:_render(true)
+	end))
+	if props.Parent then
+		root.Parent = props.Parent
+		Elevation.Apply(fab, 3, self._theme.Colors.Shadow, Shape.Large)
+	end
+	return self
+end
+
+function FABMenu:_buildItem(index: number, item, count: number)
+	local root = self.Instance
+	-- A CanvasGroup per item so it fades as one.
+	local ok, holder = pcall(Instance.new, "CanvasGroup")
+	if not ok then
+		holder = Instance.new("Frame")
+	end
+	holder.Name = item.Text or ("Item" .. index)
+	holder.BackgroundTransparency = 1
+	holder.Size = UDim2.fromOffset(0, ITEM_HEIGHT)
+	holder.AutomaticSize = Enum.AutomaticSize.X
+	holder.LayoutOrder = index - count -- first item on top
+	holder.Visible = false
+	holder.ZIndex = root.ZIndex
+	holder.Parent = root
+
+	local button = Create("TextButton") {
+		Name = "Button",
+		AutoButtonColor = false,
+		Text = "",
+		BorderSizePixel = 0,
+		Size = UDim2.fromOffset(0, ITEM_HEIGHT),
+		AutomaticSize = Enum.AutomaticSize.X,
+		ZIndex = holder.ZIndex,
+		Parent = holder,
+	}
+	Shape.Corner(Shape.Full, button)
+	local content = Create("Frame") {
+		Name = "Content",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(0, 1),
+		AutomaticSize = Enum.AutomaticSize.X,
+		ZIndex = button.ZIndex + 3,
+		Parent = button,
+	}
+	Create("UIPadding") { PaddingLeft = UDim.new(0, 24), PaddingRight = UDim.new(0, 24), Parent = content }
+	Create("UIListLayout") {
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		FillDirection = Enum.FillDirection.Horizontal,
+		VerticalAlignment = Enum.VerticalAlignment.Center,
+		Padding = UDim.new(0, 8),
+		Parent = content,
+	}
+	local entry = { Holder = holder, Button = button, Item = item }
+	if item.Icon then
+		entry.Icon = Common.Icon(item.Icon, 24, content, { LayoutOrder = 1, ZIndex = content.ZIndex })
+	end
+	entry.Label = Create("TextLabel") {
+		Name = "Label",
+		BackgroundTransparency = 1,
+		AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.fromScale(0, 1),
+		Text = item.Text or "",
+		LayoutOrder = 2,
+		ZIndex = content.ZIndex,
+		Parent = content,
+	}
+	Typography.Apply(entry.Label, "TitleMedium")
+	entry.Layer = StateLayer.new(button, Color3.new(1, 1, 1), Shape.Full)
+	self._maid:GiveTask(entry.Layer)
+	Common.BindPress(self._maid, button, entry.Layer)
+	self._maid:GiveTask(button.Activated:Connect(function()
+		self.Selected:Fire(item, index)
+		if item.Callback then
+			task.spawn(item.Callback, item)
+		end
+		self:Close()
+	end))
+	table.insert(self._entries, entry)
+end
+
+function FABMenu:_render(instant: boolean?)
+	local colors = colorsFor(self._theme, self._color)
+	local open = self.IsOpen
+	Common.Set(self._fab, { BackgroundColor3 = if open then colors.close else colors.fab }, instant)
+	Common.SetIconColor(self._fabIcon, if open then colors.onClose else colors.onFab)
+	self._fabLayer:SetColor(if open then colors.onClose else colors.onFab)
+	for _, entry in self._entries do
+		entry.Button.BackgroundColor3 = colors.item
+		entry.Label.TextColor3 = colors.onItem
+		Common.SetIconColor(entry.Icon, colors.onItem)
+		entry.Layer:SetColor(colors.onItem)
+	end
+end
+
+function FABMenu:Open()
+	if self.IsOpen then
+		return
+	end
+	self.IsOpen = true
+	-- The FAB becomes a round close button.
+	local radius = Shape.Full
+	for _, corner in { self._fabCorner, self._fabLayerCorner } do
+		TweenService:Create(corner, Motion.Emphasized(Motion.Duration.Medium2), { CornerRadius = radius }):Play()
+	end
+	Common.SetIcon(self._fabIcon, "close")
+	self._fabIcon.Size = UDim2.fromOffset(20, 20)
+	if self._fabIcon:IsA("TextLabel") then
+		self._fabIcon.TextSize = 20
+	end
+	self:_render()
+	-- Items appear bottom-up, one after another.
+	local count = #self._entries
+	for i = count, 1, -1 do
+		local entry = self._entries[i]
+		local holder = entry.Holder
+		holder.Visible = true
+		if holder:IsA("CanvasGroup") then
+			holder.GroupTransparency = 1
+			local delay = (count - i) * STAGGER
+			TweenService:Create(holder, TweenInfo.new(Motion.Duration.Short4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, false, delay), {
+				GroupTransparency = 0,
+			}):Play()
+		end
+	end
+	self.Opened:Fire()
+end
+
+function FABMenu:Close()
+	if not self.IsOpen then
+		return
+	end
+	self.IsOpen = false
+	for _, corner in { self._fabCorner, self._fabLayerCorner } do
+		TweenService:Create(corner, Motion.Emphasized(Motion.Duration.Medium2), { CornerRadius = Shape.Large }):Play()
+	end
+	Common.SetIcon(self._fabIcon, self._icon)
+	self._fabIcon.Size = UDim2.fromOffset(24, 24)
+	if self._fabIcon:IsA("TextLabel") then
+		self._fabIcon.TextSize = 24
+	end
+	self:_render()
+	for _, entry in self._entries do
+		local holder = entry.Holder
+		if holder:IsA("CanvasGroup") then
+			local tween = TweenService:Create(holder, Motion.Standard(Motion.Duration.Short3), { GroupTransparency = 1 })
+			tween.Completed:Once(function()
+				if not self.IsOpen then
+					holder.Visible = false
+				end
+			end)
+			tween:Play()
+		else
+			holder.Visible = false
+		end
+	end
+	self.Closed:Fire()
+end
+
+function FABMenu:Toggle()
+	if self.IsOpen then
+		self:Close()
+	else
+		self:Open()
+	end
+end
+
+function FABMenu:SetTheme(theme)
+	self._theme = theme
+	self:_render(true)
+end
+
+function FABMenu:Destroy()
+	Elevation.Remove(self._fab)
+	self._maid:Destroy()
+	self.Selected:DisconnectAll()
+	self.Opened:DisconnectAll()
+	self.Closed:DisconnectAll()
+	self.Instance:Destroy()
+end
+
+return FABMenu
+end
+
 -- Components/IconButton.lua
 loaders[newNode("IconButton", N_Components)] = function(script, require)
 --[[
@@ -1550,6 +3776,1077 @@ function IconButton:Destroy()
 end
 
 return IconButton
+end
+
+-- Components/List.lua
+loaders[newNode("List", N_Components)] = function(script, require)
+--[[
+	Material 3 List: a vertical column of one-, two- or three-line items
+	with optional leading (icon / avatar / image / any control) and trailing
+	(text / icon / any control) content.
+
+	local list = MD3.List.new({ Parent = frame, Dividers = true })
+	list:AddItem({ Headline = "Wi-Fi", Supporting = "Home network", Leading = { Icon = "wifi" } })
+	list:AddItem({ Headline = "Alice", Leading = { Avatar = "A" }, Trailing = "12:30" })
+	local item = list:AddItem({
+		Headline = "Notifications",
+		Trailing = MD3.Switch.new({ Value = true }),   -- any component or GuiObject
+		Callback = function(item) end,                 -- makes the row clickable
+	})
+	list.Selectable = "Single"                         -- or "Multi": tapping selects rows
+	list.Changed:Connect(function(item, selected) end)
+]]
+local Root = script.Parent.Parent
+local Create = require(Root.Util.Create)
+local Maid = require(Root.Util.Maid)
+local Signal = require(Root.Util.Signal)
+local Theme = require(Root.Core.Theme)
+local Typography = require(Root.Core.Typography)
+local Shape = require(Root.Core.Shape)
+local StateLayer = require(Root.Core.StateLayer)
+local Assets = require(Root.Executor.Assets)
+local Common = require(script.Parent.Common)
+
+local List = {}
+List.__index = List
+
+local ListItem = {}
+ListItem.__index = ListItem
+
+local HEIGHTS = { 56, 72, 88 } -- one / two / three lines
+
+-- A component (anything with .Instance) or a GuiObject to embed.
+local function embeddable(value): GuiObject?
+	if typeof(value) == "Instance" then
+		return value
+	elseif type(value) == "table" and typeof(value.Instance) == "Instance" then
+		return value.Instance
+	end
+	return nil
+end
+
+function List.new(props)
+	props = props or {}
+	local self = setmetatable({}, List)
+	self._maid = Maid.new()
+	self._theme = props.Theme or Theme.Default()
+	self._dividers = props.Dividers == true
+	self.Selectable = props.Selectable -- nil | "Single" | "Multi"
+	self.Items = {}
+	self.Changed = Signal.new()
+	self.Activated = Signal.new()
+
+	local root = Create("Frame") {
+		Name = props.Name or "MD3List",
+		BorderSizePixel = 0,
+		BackgroundTransparency = if props.Background == false then 1 else 0,
+		Size = props.Size or UDim2.new(1, 0, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		LayoutOrder = props.LayoutOrder or 0,
+	}
+	Create("UIListLayout") {
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		FillDirection = Enum.FillDirection.Vertical,
+		Parent = root,
+	}
+	Create("UIPadding") {
+		PaddingTop = UDim.new(0, 8),
+		PaddingBottom = UDim.new(0, 8),
+		Parent = root,
+	}
+	self.Instance = root
+
+	self:_applyTheme()
+	self._maid:GiveTask(self._theme.Changed:Connect(function()
+		self:_applyTheme()
+	end))
+
+	for _, item in props.Items or {} do
+		self:AddItem(item)
+	end
+	if props.Parent then
+		root.Parent = props.Parent
+	end
+	return self
+end
+
+function List:_applyTheme()
+	self.Instance.BackgroundColor3 = self._theme.Colors.Surface
+	for _, item in self.Items do
+		item:_applyTheme()
+	end
+end
+
+function List:AddItem(props)
+	local item = ListItem._new(self, props, #self.Items + 1)
+	table.insert(self.Items, item)
+	return item
+end
+
+function List:RemoveItem(item)
+	local index = table.find(self.Items, item)
+	if index then
+		table.remove(self.Items, index)
+		item:Destroy()
+	end
+end
+
+-- Selected items (in order).
+function List:GetSelected()
+	local selected = {}
+	for _, item in self.Items do
+		if item.Selected then
+			table.insert(selected, item)
+		end
+	end
+	return selected
+end
+
+function List:SetTheme(theme)
+	self._theme = theme
+	self:_applyTheme()
+end
+
+function List:Destroy()
+	for _, item in self.Items do
+		item._maid:Destroy()
+	end
+	self._maid:Destroy()
+	self.Changed:DisconnectAll()
+	self.Activated:DisconnectAll()
+	self.Instance:Destroy()
+end
+
+function ListItem._new(list, props, order: number)
+	local self = setmetatable({}, ListItem)
+	self._list = list
+	self._maid = Maid.new()
+	self._props = props
+	self.Selected = props.Selected == true
+	self.Disabled = props.Disabled == true
+	self.Value = props.Value
+
+	local lines = 1 + (if props.Supporting then 1 else 0) + (if props.Overline then 1 else 0)
+	if props.Lines then
+		lines = math.clamp(props.Lines, 1, 3)
+	end
+	local height = HEIGHTS[lines]
+	local clickable = props.Callback ~= nil or list.Selectable ~= nil or props.Clickable == true
+
+	local row = Create(if clickable then "TextButton" else "Frame") {
+		Name = props.Headline or ("Item" .. order),
+		BorderSizePixel = 0,
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, height),
+		LayoutOrder = order * 2,
+	}
+	if row:IsA("TextButton") then
+		row.AutoButtonColor = false
+		row.Text = ""
+	end
+	Shape.Corner(Shape.Large, row) -- md.comp.list.list-item-selected-container-shape
+	self.Instance = row
+
+	local content = Create("Frame") {
+		Name = "Content",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = row.ZIndex + 3,
+		Parent = row,
+	}
+	Create("UIPadding") {
+		PaddingLeft = UDim.new(0, 16),
+		PaddingRight = UDim.new(0, 16),
+		PaddingTop = UDim.new(0, if lines == 3 then 12 else 8),
+		PaddingBottom = UDim.new(0, if lines == 3 then 12 else 8),
+		Parent = content,
+	}
+	Create("UIListLayout") {
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		FillDirection = Enum.FillDirection.Horizontal,
+		VerticalAlignment = if lines == 3 then Enum.VerticalAlignment.Top else Enum.VerticalAlignment.Center,
+		Padding = UDim.new(0, 16),
+		Parent = content,
+	}
+	local z = content.ZIndex
+
+	-- Leading
+	local leadingWidth = 0
+	local leading = props.Leading
+	if type(leading) == "string" then
+		leading = { Icon = leading }
+	end
+	if leading then
+		local control = embeddable(leading)
+		if control then
+			control.LayoutOrder = 1
+			control.Parent = content
+			leadingWidth = math.max(control.Size.X.Offset, 24)
+		elseif leading.Avatar then
+			local avatar = Create("TextLabel") {
+				Name = "Avatar",
+				BorderSizePixel = 0,
+				Size = UDim2.fromOffset(40, 40),
+				Text = string.upper(string.sub(tostring(leading.Avatar), 1, 1)),
+				LayoutOrder = 1,
+				ZIndex = z,
+				Parent = content,
+			}
+			Shape.Corner(Shape.Full, avatar)
+			Typography.Apply(avatar, "TitleMedium")
+			self._avatar = avatar
+			leadingWidth = 40
+		elseif leading.Image then
+			local image = Create("ImageLabel") {
+				Name = "Image",
+				BackgroundTransparency = 1,
+				Size = UDim2.fromOffset(56, 56),
+				Image = Assets.Resolve(leading.Image),
+				ScaleType = Enum.ScaleType.Crop,
+				LayoutOrder = 1,
+				ZIndex = z,
+				Parent = content,
+			}
+			Shape.Corner(Shape.Small, image)
+			leadingWidth = 56
+		elseif leading.Icon then
+			self._leadingIcon = Common.Icon(leading.Icon, 24, content, { Name = "LeadingIcon", LayoutOrder = 1, ZIndex = z })
+			leadingWidth = 24
+		end
+	end
+
+	-- Trailing
+	local trailingWidth = 0
+	local trailing = props.Trailing
+	local trailingControl = embeddable(trailing)
+	if trailingControl then
+		trailingWidth = math.max(trailingControl.Size.X.Offset, 24)
+	elseif type(trailing) == "string" or type(trailing) == "number" then
+		trailingWidth = 56
+	elseif props.TrailingIcon then
+		trailingWidth = 24
+	end
+
+	-- Texts
+	local texts = Create("Frame") {
+		Name = "Texts",
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, -((if leadingWidth > 0 then leadingWidth + 16 else 0) + (if trailingWidth > 0 then trailingWidth + 16 else 0)), 1, 0),
+		LayoutOrder = 2,
+		ZIndex = z,
+		Parent = content,
+	}
+	Create("UIListLayout") {
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		FillDirection = Enum.FillDirection.Vertical,
+		VerticalAlignment = if lines == 3 then Enum.VerticalAlignment.Top else Enum.VerticalAlignment.Center,
+		Parent = texts,
+	}
+	local function text(name, value, role, order2, lineHeight, wrap)
+		local label = Create("TextLabel") {
+			Name = name,
+			BackgroundTransparency = 1,
+			Size = UDim2.new(1, 0, 0, lineHeight),
+			Text = value,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextYAlignment = Enum.TextYAlignment.Top,
+			TextWrapped = wrap,
+			TextTruncate = if wrap then Enum.TextTruncate.None else Enum.TextTruncate.AtEnd,
+			LayoutOrder = order2,
+			ZIndex = z,
+			Parent = texts,
+		}
+		Typography.Apply(label, role)
+		return label
+	end
+	if props.Overline then
+		self._overline = text("Overline", props.Overline, "LabelSmall", 1, 16, false)
+	end
+	self._headline = text("Headline", props.Headline or "", "BodyLarge", 2, 24, false)
+	if props.Supporting then
+		local supportingLines = if lines == 3 and not props.Overline then 2 else 1
+		self._supporting = text("Supporting", props.Supporting, "BodyMedium", 3, 20 * supportingLines, supportingLines > 1)
+	end
+
+	if trailingControl then
+		trailingControl.LayoutOrder = 3
+		trailingControl.Parent = content
+	elseif type(trailing) == "string" or type(trailing) == "number" then
+		self._trailingText = Create("TextLabel") {
+			Name = "Trailing",
+			BackgroundTransparency = 1,
+			Size = UDim2.new(0, trailingWidth, 0, 16),
+			Text = tostring(trailing),
+			TextXAlignment = Enum.TextXAlignment.Right,
+			LayoutOrder = 3,
+			ZIndex = z,
+			Parent = content,
+		}
+		Typography.Apply(self._trailingText, "LabelSmall")
+	elseif props.TrailingIcon then
+		self._trailingIcon = Common.Icon(props.TrailingIcon, 24, content, { Name = "TrailingIcon", LayoutOrder = 3, ZIndex = z })
+	end
+
+	if clickable then
+		self._layer = StateLayer.new(row, Color3.new(1, 1, 1), Shape.Large)
+		self._maid:GiveTask(self._layer)
+		Common.BindPress(self._maid, row, self._layer, {
+			Disabled = function()
+				return self.Disabled
+			end,
+		})
+		self._maid:GiveTask(row.Activated:Connect(function()
+			if self.Disabled then
+				return
+			end
+			local mode = list.Selectable
+			if mode == "Single" then
+				for _, other in list.Items do
+					if other ~= self and other.Selected then
+						other:SetSelected(false)
+					end
+				end
+				self:SetSelected(true)
+			elseif mode == "Multi" then
+				self:SetSelected(not self.Selected)
+			end
+			list.Activated:Fire(self)
+			if props.Callback then
+				task.spawn(props.Callback, self)
+			end
+		end))
+	end
+
+	if list._dividers and order > 1 then
+		-- The layout places the holder; the line inside keeps the 16px insets.
+		local holder = Create("Frame") {
+			Name = "Divider",
+			BackgroundTransparency = 1,
+			Size = UDim2.new(1, 0, 0, 1),
+			LayoutOrder = order * 2 - 1,
+			Parent = list.Instance,
+		}
+		self._dividerHolder = holder
+		self._divider = Create("Frame") {
+			Name = "Line",
+			BorderSizePixel = 0,
+			Size = UDim2.new(1, -32, 0, 1),
+			Position = UDim2.fromOffset(16, 0),
+			Parent = holder,
+		}
+	end
+
+	row.Parent = list.Instance
+	self:_applyTheme()
+	return self
+end
+
+function ListItem:_applyTheme()
+	local c = self._list._theme.Colors
+	local selected = self.Selected
+	local fade = if self.Disabled then 0.62 else 0
+	local primaryText = if selected then c.OnSecondaryContainer else c.OnSurface
+	local secondaryText = if selected then c.OnSecondaryContainer else c.OnSurfaceVariant
+	local row = self.Instance
+	row.BackgroundColor3 = c.SecondaryContainer
+	row.BackgroundTransparency = if selected then 0 else 1
+	self._headline.TextColor3 = primaryText
+	self._headline.TextTransparency = fade
+	for _, label in { self._supporting, self._overline, self._trailingText } do
+		if label then
+			label.TextColor3 = secondaryText
+			label.TextTransparency = fade
+		end
+	end
+	Common.SetIconColor(self._leadingIcon, secondaryText, fade)
+	Common.SetIconColor(self._trailingIcon, secondaryText, fade)
+	if self._avatar then
+		self._avatar.BackgroundColor3 = c.PrimaryContainer
+		self._avatar.TextColor3 = c.OnPrimaryContainer
+	end
+	if self._divider then
+		self._divider.BackgroundColor3 = c.OutlineVariant
+	end
+	if self._layer then
+		self._layer:SetColor(primaryText)
+	end
+end
+
+function ListItem:SetSelected(selected: boolean)
+	if self.Selected == selected then
+		return
+	end
+	self.Selected = selected
+	self:_applyTheme()
+	self._list.Changed:Fire(self, selected)
+end
+
+function ListItem:SetDisabled(disabled: boolean)
+	self.Disabled = disabled
+	self:_applyTheme()
+end
+
+function ListItem:SetHeadline(text: string)
+	self._headline.Text = text
+end
+
+function ListItem:SetSupporting(text: string)
+	if self._supporting then
+		self._supporting.Text = text
+	end
+end
+
+function ListItem:Destroy()
+	self._maid:Destroy()
+	if self._dividerHolder then
+		self._dividerHolder:Destroy()
+	end
+	self.Instance:Destroy()
+end
+
+List.Item = ListItem
+
+return List
+end
+
+-- Components/LoadingIndicator.lua
+loaders[newNode("LoadingIndicator", N_Components)] = function(script, require)
+--[[
+	Material 3 Expressive Loading indicator: a spinning shape that keeps
+	morphing, for waits shorter than a few seconds (use ProgressIndicator for
+	longer or measurable work). "Contained" puts it on a filled circle, for
+	use over content.
+
+	Roblox can't morph polygons, so the shape is two rounded squares, one
+	turned 45 degrees: with small corners they make an eight-pointed
+	"cookie", with full corners a circle, and the corners keep sliding
+	between the two while it spins.
+
+	local spinner = MD3.LoadingIndicator.new({ Contained = true, Parent = frame })
+	spinner:Stop()   -- hides it; :Start() shows it again
+]]
+local TweenService = game:GetService("TweenService")
+
+local Root = script.Parent.Parent
+local Create = require(Root.Util.Create)
+local Maid = require(Root.Util.Maid)
+local Theme = require(Root.Core.Theme)
+local Shape = require(Root.Core.Shape)
+
+local LoadingIndicator = {}
+LoadingIndicator.__index = LoadingIndicator
+
+local CONTAINER = 48 -- md.comp.loading-indicator.container-width / height
+local ACTIVE = 38 -- md.comp.loading-indicator.active-indicator-size
+local SPIN = 1.6 -- s per turn
+local MORPH = 0.65 -- s per star -> circle
+
+function LoadingIndicator.new(props)
+	props = props or {}
+	local self = setmetatable({}, LoadingIndicator)
+	self._maid = Maid.new()
+	self._theme = props.Theme or Theme.Default()
+	self._contained = props.Contained == true
+	self._tweens = {}
+	local size = props.Size or CONTAINER
+	local scale = size / CONTAINER
+
+	local root = Create("Frame") {
+		Name = props.Name or "MD3LoadingIndicator",
+		BorderSizePixel = 0,
+		BackgroundTransparency = if self._contained then 0 else 1,
+		AnchorPoint = props.AnchorPoint or Vector2.new(0, 0),
+		Position = props.Position or UDim2.new(0, 0, 0, 0),
+		Size = UDim2.fromOffset(size, size),
+		LayoutOrder = props.LayoutOrder or 0,
+		Visible = false,
+	}
+	Shape.Corner(Shape.Full, root)
+	self.Instance = root
+
+	-- The spinning part; its UIScale breathes with the morph.
+	local spinner = Create("Frame") {
+		Name = "Spinner",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(ACTIVE * scale, ACTIVE * scale),
+		Parent = root,
+	}
+	self._spinner = spinner
+	self._breath = Create("UIScale") { Parent = spinner }
+
+	-- A square turned 45 degrees must fit too: side = size / sqrt(2).
+	local side = 1 / math.sqrt(2)
+	self._petals = {}
+	for i, rotation in { 0, 45 } do
+		local petal = Create("Frame") {
+			Name = "Petal" .. i,
+			BorderSizePixel = 0,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromScale(side, side),
+			Rotation = rotation,
+			Parent = spinner,
+		}
+		local corner = Shape.Corner(UDim.new(0.18, 0), petal)
+		table.insert(self._petals, { Frame = petal, Corner = corner })
+	end
+
+	self:_applyTheme()
+	self._maid:GiveTask(self._theme.Changed:Connect(function()
+		self:_applyTheme()
+	end))
+
+	if props.Parent then
+		root.Parent = props.Parent
+	end
+	if props.Start ~= false then
+		self:Start()
+	end
+	return self
+end
+
+function LoadingIndicator:_applyTheme()
+	local c = self._theme.Colors
+	self.Instance.BackgroundColor3 = c.PrimaryContainer
+	local color = if self._contained then c.OnPrimaryContainer else c.Primary
+	for _, petal in self._petals do
+		petal.Frame.BackgroundColor3 = color
+	end
+end
+
+function LoadingIndicator:Start()
+	self:Stop()
+	self.Instance.Visible = true
+	self.Running = true
+	local function play(instance, info, goals)
+		local tween = TweenService:Create(instance, info, goals)
+		tween:Play()
+		table.insert(self._tweens, tween)
+	end
+	local forever = -1
+	self._spinner.Rotation = 0
+	play(self._spinner, TweenInfo.new(SPIN, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, forever), { Rotation = 360 })
+	local morph = TweenInfo.new(MORPH, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, forever, true)
+	for _, petal in self._petals do
+		petal.Corner.CornerRadius = UDim.new(0.18, 0)
+		play(petal.Corner, morph, { CornerRadius = UDim.new(0.5, 0) })
+	end
+	-- A circle looks smaller than the star it came from: grow it a bit.
+	self._breath.Scale = 1
+	play(self._breath, morph, { Scale = 1.12 })
+end
+
+function LoadingIndicator:Stop()
+	for _, tween in self._tweens do
+		tween:Cancel()
+	end
+	table.clear(self._tweens)
+	self.Running = false
+	self.Instance.Visible = false
+end
+
+function LoadingIndicator:SetTheme(theme)
+	self._theme = theme
+	self:_applyTheme()
+end
+
+function LoadingIndicator:Destroy()
+	self:Stop()
+	self._maid:Destroy()
+	self.Instance:Destroy()
+end
+
+return LoadingIndicator
+end
+
+-- Components/Menu.lua
+loaders[newNode("Menu", N_Components)] = function(script, require)
+--[[
+	Material 3 Menu (M3 Expressive menus): a temporary list of choices that
+	opens under an anchor (or at a point) and closes on a choice or on a
+	click outside it. Drawn on the anchor's ScreenGui, above everything.
+
+	local menu = MD3.Menu.new({
+		Items = {
+			{ Text = "Cut", Icon = "content_cut", Trailing = "Ctrl+X", Callback = function() end },
+			{ Text = "Copy", Icon = "content_copy", Trailing = "Ctrl+C" },
+			"-",                                    -- divider (or { Divider = true })
+			{ Section = "Paste" },                  -- section label
+			{ Text = "Paste special", Disabled = true },
+			{ Text = "Bold", Selected = true },     -- selected item
+		},
+		Variant = "Standard",                     -- or "Vibrant" (tertiary colors)
+	})
+	menu.Selected:Connect(function(item, index) end)
+	menu:Open(someButton)                       -- or menu:Open(Vector2.new(x, y))
+]]
+local TweenService = game:GetService("TweenService")
+
+local Root = script.Parent.Parent
+local Create = require(Root.Util.Create)
+local Maid = require(Root.Util.Maid)
+local Signal = require(Root.Util.Signal)
+local Theme = require(Root.Core.Theme)
+local Typography = require(Root.Core.Typography)
+local Shape = require(Root.Core.Shape)
+local Motion = require(Root.Core.Motion)
+local Elevation = require(Root.Core.Elevation)
+local StateLayer = require(Root.Core.StateLayer)
+local Common = require(script.Parent.Common)
+
+local Menu = {}
+Menu.__index = Menu
+
+local ITEM_HEIGHT = 44 -- md.comp.menus.menu-item-height
+local ITEM_WITH_SUPPORT_HEIGHT = 56
+local DIVIDER_HEIGHT = 9
+local SECTION_HEIGHT = 32
+local PADDING = 4
+local GAP = 2 -- between the anchor and the menu
+
+local function colorsFor(theme, vibrant: boolean)
+	local c = theme.Colors
+	if vibrant then
+		return {
+			container = c.TertiaryContainer,
+			label = c.OnTertiaryContainer,
+			secondary = c.OnTertiaryContainer,
+			selectedContainer = c.Tertiary,
+			selectedLabel = c.OnTertiary,
+			divider = c.OnTertiaryContainer,
+		}
+	end
+	return {
+		container = c.SurfaceContainerLow,
+		label = c.OnSurface,
+		secondary = c.OnSurfaceVariant,
+		selectedContainer = c.TertiaryContainer,
+		selectedLabel = c.OnTertiaryContainer,
+		divider = c.OutlineVariant,
+	}
+end
+
+local function kindOf(item): string
+	if item == "-" or (type(item) == "table" and item.Divider) then
+		return "Divider"
+	elseif type(item) == "table" and item.Section then
+		return "Section"
+	end
+	return "Item"
+end
+
+local function heightOf(item): number
+	local kind = kindOf(item)
+	if kind == "Divider" then
+		return DIVIDER_HEIGHT
+	elseif kind == "Section" then
+		return SECTION_HEIGHT
+	end
+	return if item.Supporting then ITEM_WITH_SUPPORT_HEIGHT else ITEM_HEIGHT
+end
+
+function Menu.new(props)
+	props = props or {}
+	local self = setmetatable({}, Menu)
+	self._maid = Maid.new()
+	self._itemMaid = Maid.new()
+	self._theme = props.Theme or Theme.Default()
+	self._vibrant = props.Variant == "Vibrant"
+	self._width = props.Width or 200
+	self._layer = props.Parent
+	self._closeOnSelect = props.CloseOnSelect ~= false
+	self._entries = {}
+	self.IsOpen = false
+	self.Selected = Signal.new()
+	self.Closed = Signal.new()
+
+	-- Full-screen holder: the click catcher behind the panel, and the panel.
+	local overlay = Create("Frame") {
+		Name = props.Name or "MD3Menu",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		Visible = false,
+		ZIndex = props.ZIndex or 950,
+	}
+	Common.Scrim(overlay, overlay.ZIndex, function()
+		self:Close()
+	end, self._maid)
+
+	local panel = Create("Frame") {
+		Name = "Panel",
+		BorderSizePixel = 0,
+		ClipsDescendants = true,
+		Size = UDim2.fromOffset(self._width, 0),
+		ZIndex = overlay.ZIndex + 1,
+		Parent = overlay,
+	}
+	Shape.Corner(Shape.Large, panel) -- md.comp.menus.container-shape
+	self._panel = panel
+
+	local list = Create("ScrollingFrame") {
+		Name = "List",
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Size = UDim2.fromScale(1, 1),
+		CanvasSize = UDim2.new(0, 0, 0, 0),
+		CanvasPosition = Vector2.new(0, 0),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+		ScrollBarThickness = 3,
+		ZIndex = panel.ZIndex,
+		Parent = panel,
+	}
+	Create("UIPadding") {
+		PaddingTop = UDim.new(0, PADDING),
+		PaddingBottom = UDim.new(0, PADDING),
+		PaddingLeft = UDim.new(0, PADDING),
+		PaddingRight = UDim.new(0, PADDING),
+		Parent = list,
+	}
+	Create("UIListLayout") {
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		FillDirection = Enum.FillDirection.Vertical,
+		Parent = list,
+	}
+	self._list = list
+
+	self.Instance = overlay
+	self._maid:GiveTask(overlay)
+	self:SetItems(props.Items or {})
+	self._maid:GiveTask(self._theme.Changed:Connect(function()
+		self:_applyTheme()
+	end))
+	return self
+end
+
+function Menu:_buildItem(item, index: number)
+	local list = self._list
+	local zIndex = list.ZIndex
+	local kind = kindOf(item)
+	local entry = { Item = item, Kind = kind }
+
+	if kind == "Divider" then
+		local holder = Create("Frame") {
+			Name = "Divider",
+			BackgroundTransparency = 1,
+			Size = UDim2.new(1, 0, 0, DIVIDER_HEIGHT),
+			LayoutOrder = index,
+			Parent = list,
+		}
+		entry.Line = Create("Frame") {
+			Name = "Line",
+			BorderSizePixel = 0,
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.fromScale(0, 0.5),
+			Size = UDim2.new(1, 0, 0, 1),
+			ZIndex = zIndex,
+			Parent = holder,
+		}
+		return entry
+	end
+
+	if kind == "Section" then
+		entry.Label = Create("TextLabel") {
+			Name = "Section",
+			BackgroundTransparency = 1,
+			Size = UDim2.new(1, 0, 0, SECTION_HEIGHT),
+			Text = item.Section,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			LayoutOrder = index,
+			ZIndex = zIndex,
+			Parent = list,
+		}
+		Typography.Apply(entry.Label, "TitleSmall")
+		Create("UIPadding") { PaddingLeft = UDim.new(0, 12), Parent = entry.Label }
+		return entry
+	end
+
+	local button = Create("TextButton") {
+		Name = item.Text or ("Item" .. index),
+		AutoButtonColor = false,
+		Text = "",
+		BorderSizePixel = 0,
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, heightOf(item)),
+		LayoutOrder = index,
+		ZIndex = zIndex,
+		Parent = list,
+	}
+	Shape.Corner(Shape.Medium, button) -- md.comp.menus.menu-item-selected-shape
+	entry.Button = button
+
+	local content = Create("Frame") {
+		Name = "Content",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = zIndex + 3,
+		Parent = button,
+	}
+	Create("UIPadding") {
+		PaddingLeft = UDim.new(0, 12),
+		PaddingRight = UDim.new(0, 12),
+		Parent = content,
+	}
+	Create("UIListLayout") {
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		FillDirection = Enum.FillDirection.Horizontal,
+		VerticalAlignment = Enum.VerticalAlignment.Center,
+		Padding = UDim.new(0, 12),
+		Parent = content,
+	}
+
+	local trailingWidth = 0
+	if item.Icon then
+		entry.Icon = Common.Icon(item.Icon, 20, content, { LayoutOrder = 1, ZIndex = zIndex + 3 })
+	end
+	if item.TrailingIcon then
+		trailingWidth = 20
+	elseif item.Trailing then
+		trailingWidth = 64
+	end
+	local reserved = (if item.Icon then 32 else 0) + (if trailingWidth > 0 then trailingWidth + 12 else 0)
+
+	local texts = Create("Frame") {
+		Name = "Texts",
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, -reserved, 1, 0),
+		LayoutOrder = 2,
+		ZIndex = zIndex + 3,
+		Parent = content,
+	}
+	Create("UIListLayout") {
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		FillDirection = Enum.FillDirection.Vertical,
+		VerticalAlignment = Enum.VerticalAlignment.Center,
+		Parent = texts,
+	}
+	entry.Label = Create("TextLabel") {
+		Name = "Label",
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, 20),
+		Text = item.Text or "",
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		LayoutOrder = 1,
+		ZIndex = zIndex + 3,
+		Parent = texts,
+	}
+	Typography.Apply(entry.Label, "LabelLarge", item.Selected)
+	if item.Supporting then
+		entry.Supporting = Create("TextLabel") {
+			Name = "Supporting",
+			BackgroundTransparency = 1,
+			Size = UDim2.new(1, 0, 0, 16),
+			Text = item.Supporting,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			LayoutOrder = 2,
+			ZIndex = zIndex + 3,
+			Parent = texts,
+		}
+		Typography.Apply(entry.Supporting, "BodySmall")
+	end
+
+	if item.TrailingIcon then
+		entry.Trailing = Common.Icon(item.TrailingIcon, 20, content, { Name = "Trailing", LayoutOrder = 3, ZIndex = zIndex + 3 })
+	elseif item.Trailing then
+		entry.Trailing = Create("TextLabel") {
+			Name = "Trailing",
+			BackgroundTransparency = 1,
+			Size = UDim2.new(0, trailingWidth, 1, 0),
+			Text = tostring(item.Trailing),
+			TextXAlignment = Enum.TextXAlignment.Right,
+			LayoutOrder = 3,
+			ZIndex = zIndex + 3,
+			Parent = content,
+		}
+		Typography.Apply(entry.Trailing, "LabelLarge")
+	end
+
+	entry.Layer = StateLayer.new(button, Color3.new(1, 1, 1), Shape.Medium)
+	self._itemMaid:GiveTask(entry.Layer)
+	Common.BindPress(self._itemMaid, button, entry.Layer, {
+		Disabled = function()
+			return item.Disabled == true
+		end,
+	})
+	self._itemMaid:GiveTask(button.Activated:Connect(function()
+		if item.Disabled then
+			return
+		end
+		self.Selected:Fire(item, index)
+		if item.Callback then
+			task.spawn(item.Callback, item)
+		end
+		if self._closeOnSelect and not item.KeepOpen then
+			self:Close()
+		end
+	end))
+	return entry
+end
+
+function Menu:_applyTheme()
+	local colors = colorsFor(self._theme, self._vibrant)
+	self._panel.BackgroundColor3 = colors.container
+	self._list.ScrollBarImageColor3 = colors.secondary
+	for _, entry in self._entries do
+		local item = entry.Item
+		if entry.Kind == "Divider" then
+			entry.Line.BackgroundColor3 = colors.divider
+		elseif entry.Kind == "Section" then
+			entry.Label.TextColor3 = colors.secondary
+		else
+			local selected = item.Selected == true
+			local fade = if item.Disabled then 0.62 else 0
+			local label = if selected then colors.selectedLabel else colors.label
+			local secondary = if selected then colors.selectedLabel else colors.secondary
+			entry.Button.BackgroundColor3 = colors.selectedContainer
+			entry.Button.BackgroundTransparency = if selected then 0 else 1
+			entry.Label.TextColor3 = label
+			entry.Label.TextTransparency = fade
+			if entry.Supporting then
+				entry.Supporting.TextColor3 = secondary
+				entry.Supporting.TextTransparency = fade
+			end
+			Common.SetIconColor(entry.Icon, secondary, fade)
+			if entry.Trailing then
+				if entry.Trailing:IsA("TextLabel") and item.Trailing and not item.TrailingIcon then
+					entry.Trailing.TextColor3 = secondary
+					entry.Trailing.TextTransparency = fade
+				else
+					Common.SetIconColor(entry.Trailing, secondary, fade)
+				end
+			end
+			entry.Layer:SetColor(label)
+		end
+	end
+end
+
+-- Replaces the items (same format as props.Items).
+function Menu:SetItems(items)
+	self._itemMaid:DoCleaning()
+	for _, entry in self._entries do
+		local inst = entry.Button or (entry.Line and entry.Line.Parent) or entry.Label
+		if inst then
+			inst:Destroy()
+		end
+	end
+	self._items = items
+	self._entries = {}
+	for index, item in items do
+		table.insert(self._entries, self:_buildItem(item, index))
+	end
+	self:_applyTheme()
+end
+
+-- Marks one item as selected (others cleared), e.g. for a "sort by" menu.
+function Menu:SetSelected(index: number?)
+	for i, entry in self._entries do
+		if entry.Kind == "Item" then
+			entry.Item.Selected = i == index
+			Typography.Apply(entry.Label, "LabelLarge", i == index)
+		end
+	end
+	self:_applyTheme()
+end
+
+function Menu:_contentHeight(): number
+	local height = PADDING * 2
+	for _, item in self._items do
+		height += heightOf(item)
+	end
+	return height
+end
+
+-- Opens under `anchor` (a GuiObject), or with its top-left at `anchor`
+-- when it's a Vector2 (in the ScreenGui's pixels).
+function Menu:Open(anchor)
+	local isPoint = typeof(anchor) == "Vector2"
+	-- A point opens on props.Parent, or wherever the menu last opened.
+	local layer = self._layer or (if isPoint then self.Instance.Parent else Common.LayerOf(anchor))
+	if not layer then
+		warn("[MD3] Menu:Open needs an anchor inside a ScreenGui (or props.Parent for a point)")
+		return
+	end
+	local overlay, panel = self.Instance, self._panel
+	overlay.Parent = layer
+	local layerSize = layer.AbsoluteSize
+	local width = self._width
+	local height = math.min(self:_contentHeight(), math.max(layerSize.Y - 16, ITEM_HEIGHT))
+
+	local x, y, above
+	if isPoint then
+		x, y = anchor.X, anchor.Y
+		above = y + height > layerSize.Y - 8
+		if above then
+			y = math.max(8, anchor.Y - height)
+		end
+	else
+		local pos = Common.PositionIn(anchor, layer)
+		local size = anchor.AbsoluteSize
+		x = pos.X
+		y = pos.Y + size.Y + GAP
+		above = y + height > layerSize.Y - 8 and pos.Y - GAP - height >= 8
+		if above then
+			y = pos.Y - GAP - height
+		end
+	end
+	x = math.clamp(x, 8, math.max(8, layerSize.X - width - 8))
+	y = math.clamp(y, 8, math.max(8, layerSize.Y - height - 8))
+
+	-- Grows out of the anchor: downward, or upward when opened above it.
+	panel.AnchorPoint = Vector2.new(0, if above then 1 else 0)
+	panel.Position = UDim2.fromOffset(x, if above then y + height else y)
+	panel.Size = UDim2.fromOffset(width, 0)
+	overlay.Visible = true
+	self.IsOpen = true
+	TweenService:Create(panel, Motion.Emphasized(Motion.Duration.Medium2), { Size = UDim2.fromOffset(width, height) }):Play()
+	Elevation.Apply(panel, 2, self._theme.Colors.Shadow, Shape.Large)
+end
+
+function Menu:Close()
+	if not self.IsOpen then
+		return
+	end
+	self.IsOpen = false
+	local panel = self._panel
+	Elevation.Remove(panel)
+	local tween = TweenService:Create(panel, Motion.Standard(Motion.Duration.Short3), {
+		Size = UDim2.fromOffset(self._width, 0),
+	})
+	tween.Completed:Once(function()
+		if not self.IsOpen then
+			self.Instance.Visible = false
+		end
+	end)
+	tween:Play()
+	self.Closed:Fire()
+end
+
+function Menu:Toggle(anchor)
+	if self.IsOpen then
+		self:Close()
+	else
+		self:Open(anchor)
+	end
+end
+
+function Menu:SetTheme(theme)
+	self._theme = theme
+	self:_applyTheme()
+end
+
+function Menu:Destroy()
+	Elevation.Remove(self._panel)
+	self._itemMaid:DoCleaning()
+	self._maid:Destroy()
+	self.Selected:DisconnectAll()
+	self.Closed:DisconnectAll()
+end
+
+return Menu
 end
 
 -- Components/NavigationBar.lua
@@ -1757,6 +5054,741 @@ function NavigationBar:Destroy()
 end
 
 return NavigationBar
+end
+
+-- Components/NavigationDrawer.lua
+loaders[newNode("NavigationDrawer", N_Components)] = function(script, require)
+--[[
+	Material 3 Navigation drawer: a 360 px panel of destinations at the side
+	of the screen. "Modal" (default) slides over the content with a scrim and
+	closes on a choice or a tap outside; "Standard" stays on screen.
+
+	local drawer = MD3.NavigationDrawer.new({
+		Title = "Mail",
+		Items = {
+			{ Label = "Inbox", Icon = "inbox", Badge = "24" },
+			{ Label = "Outbox", Icon = "send" },
+			{ Divider = true },
+			{ Header = "Labels" },
+			{ Label = "Family", Icon = "bookmark" },
+		},
+		Selected = 1,
+		Modal = true,
+		Parent = screenGui,
+	})
+	drawer.Changed:Connect(function(index, item) end)
+	drawer:Open()
+]]
+local TweenService = game:GetService("TweenService")
+
+local Root = script.Parent.Parent
+local Create = require(Root.Util.Create)
+local Maid = require(Root.Util.Maid)
+local Signal = require(Root.Util.Signal)
+local Theme = require(Root.Core.Theme)
+local Typography = require(Root.Core.Typography)
+local Shape = require(Root.Core.Shape)
+local Motion = require(Root.Core.Motion)
+local Elevation = require(Root.Core.Elevation)
+local StateLayer = require(Root.Core.StateLayer)
+local Common = require(script.Parent.Common)
+
+local NavigationDrawer = {}
+NavigationDrawer.__index = NavigationDrawer
+
+local WIDTH = 360 -- md.comp.navigation-drawer.container-width
+local ITEM_HEIGHT = 56 -- active-indicator-height
+local CORNER = 16 -- the end corners (container-shape 0 16 16 0)
+local SCRIM_OPACITY = 0.4 -- md.comp.navigation-drawer.scrim-opacity
+
+function NavigationDrawer.new(props)
+	props = props or {}
+	local self = setmetatable({}, NavigationDrawer)
+	self._maid = Maid.new()
+	self._theme = props.Theme or Theme.Default()
+	self._modal = props.Modal ~= false
+	self._selected = props.Selected or 1
+	self._width = props.Width or WIDTH
+	self._closeOnSelect = props.CloseOnSelect ~= false
+	self._entries = {}
+	self.IsOpen = not self._modal
+	self.Changed = Signal.new()
+	self.Closed = Signal.new()
+
+	local root = Create("Frame") {
+		Name = props.Name or "MD3NavigationDrawer",
+		BackgroundTransparency = 1,
+		Size = if self._modal then UDim2.fromScale(1, 1) else UDim2.new(0, self._width, 1, 0),
+		ZIndex = props.ZIndex or (if self._modal then 800 else 20),
+		Visible = not self._modal,
+	}
+	self.Instance = root
+
+	if self._modal then
+		self._scrim = Common.Scrim(root, root.ZIndex, function()
+			self:Close()
+		end, self._maid)
+	end
+
+	-- A modal sheet runs CORNER px off the left edge, so only its right-hand
+	-- corners show rounded (UICorner can't round just one side). A standard
+	-- drawer is square.
+	local inset = if self._modal then CORNER else 0
+	local sheet = Create("Frame") {
+		Name = "Sheet",
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(if self._modal then -self._width - CORNER else 0, 0),
+		Size = UDim2.new(0, self._width + inset, 1, 0),
+		ZIndex = root.ZIndex + 1,
+		Parent = root,
+	}
+	if self._modal then
+		Shape.Corner(UDim.new(0, CORNER), sheet)
+	end
+	self._sheet = sheet
+
+	local list = Create("ScrollingFrame") {
+		Name = "List",
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(inset, 0),
+		Size = UDim2.new(1, -inset, 1, 0),
+		CanvasSize = UDim2.new(0, 0, 0, 0),
+		CanvasPosition = Vector2.new(0, 0),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+		ScrollBarThickness = 3,
+		ZIndex = sheet.ZIndex,
+		Parent = sheet,
+	}
+	Create("UIPadding") {
+		PaddingTop = UDim.new(0, 12),
+		PaddingBottom = UDim.new(0, 12),
+		PaddingLeft = UDim.new(0, 12),
+		PaddingRight = UDim.new(0, 12),
+		Parent = list,
+	}
+	Create("UIListLayout") {
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		FillDirection = Enum.FillDirection.Vertical,
+		Parent = list,
+	}
+	self._list = list
+
+	if props.Title then
+		self._title = Create("TextLabel") {
+			Name = "Title",
+			BackgroundTransparency = 1,
+			Size = UDim2.new(1, 0, 0, 56),
+			Text = props.Title,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			LayoutOrder = 0,
+			ZIndex = list.ZIndex,
+			Parent = list,
+		}
+		Typography.Apply(self._title, "TitleSmall")
+		Create("UIPadding") { PaddingLeft = UDim.new(0, 16), Parent = self._title }
+	end
+
+	for index, item in props.Items or {} do
+		self:_buildItem(index, item)
+	end
+
+	self:_render(true)
+	self._maid:GiveTask(self._theme.Changed:Connect(function()
+		self:_render(true)
+	end))
+	self._maid:GiveTask(root)
+	if props.Parent then
+		root.Parent = props.Parent
+	end
+	return self
+end
+
+function NavigationDrawer:_buildItem(index: number, item)
+	local list = self._list
+	local entry = { Item = item }
+	if item.Divider then
+		local holder = Create("Frame") {
+			Name = "Divider",
+			BackgroundTransparency = 1,
+			Size = UDim2.new(1, 0, 0, 17),
+			LayoutOrder = index,
+			Parent = list,
+		}
+		entry.Line = Create("Frame") {
+			Name = "Line",
+			BorderSizePixel = 0,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.new(1, -32, 0, 1),
+			ZIndex = list.ZIndex,
+			Parent = holder,
+		}
+		table.insert(self._entries, entry)
+		return
+	end
+	if item.Header then
+		entry.Header = Create("TextLabel") {
+			Name = "Header",
+			BackgroundTransparency = 1,
+			Size = UDim2.new(1, 0, 0, 56),
+			Text = item.Header,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			LayoutOrder = index,
+			ZIndex = list.ZIndex,
+			Parent = list,
+		}
+		Typography.Apply(entry.Header, "TitleSmall")
+		Create("UIPadding") { PaddingLeft = UDim.new(0, 16), Parent = entry.Header }
+		table.insert(self._entries, entry)
+		return
+	end
+
+	local button = Create("TextButton") {
+		Name = item.Label or ("Item" .. index),
+		AutoButtonColor = false,
+		Text = "",
+		BorderSizePixel = 0,
+		Size = UDim2.new(1, 0, 0, ITEM_HEIGHT),
+		LayoutOrder = index,
+		ZIndex = list.ZIndex,
+		Parent = list,
+	}
+	Shape.Corner(Shape.Full, button)
+	local content = Create("Frame") {
+		Name = "Content",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = button.ZIndex + 3,
+		Parent = button,
+	}
+	Create("UIPadding") { PaddingLeft = UDim.new(0, 16), PaddingRight = UDim.new(0, 24), Parent = content }
+	Create("UIListLayout") {
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		FillDirection = Enum.FillDirection.Horizontal,
+		VerticalAlignment = Enum.VerticalAlignment.Center,
+		Padding = UDim.new(0, 12),
+		Parent = content,
+	}
+	if item.Icon then
+		entry.Icon = Common.Icon(item.Icon, 24, content, { LayoutOrder = 1, ZIndex = content.ZIndex })
+	end
+	local badgeWidth = if item.Badge ~= nil then 48 else 0
+	entry.Label = Create("TextLabel") {
+		Name = "Label",
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, -((if item.Icon then 36 else 0) + (if badgeWidth > 0 then badgeWidth + 12 else 0)), 1, 0),
+		Text = item.Label or "",
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		LayoutOrder = 2,
+		ZIndex = content.ZIndex,
+		Parent = content,
+	}
+	Typography.Apply(entry.Label, "LabelLarge")
+	if item.Badge ~= nil then
+		entry.Badge = Create("TextLabel") {
+			Name = "Badge",
+			BackgroundTransparency = 1,
+			Size = UDim2.new(0, badgeWidth, 1, 0),
+			Text = tostring(item.Badge),
+			TextXAlignment = Enum.TextXAlignment.Right,
+			LayoutOrder = 3,
+			ZIndex = content.ZIndex,
+			Parent = content,
+		}
+		Typography.Apply(entry.Badge, "LabelLarge")
+	end
+	entry.Button = button
+	entry.Layer = StateLayer.new(button, Color3.new(1, 1, 1), Shape.Full)
+	self._maid:GiveTask(entry.Layer)
+	Common.BindPress(self._maid, button, entry.Layer)
+	self._maid:GiveTask(button.Activated:Connect(function()
+		self:SetSelected(index)
+		if item.Callback then
+			task.spawn(item.Callback, item)
+		end
+		if self._modal and self._closeOnSelect then
+			self:Close()
+		end
+	end))
+	table.insert(self._entries, entry)
+	entry.Index = index
+end
+
+function NavigationDrawer:_render(instant: boolean)
+	local c = self._theme.Colors
+	self._sheet.BackgroundColor3 = if self._modal then c.SurfaceContainerLow else c.Surface
+	if self._scrim then
+		self._scrim.BackgroundColor3 = c.Scrim
+	end
+	if self._title then
+		self._title.TextColor3 = c.OnSurfaceVariant
+	end
+	for _, entry in self._entries do
+		if entry.Line then
+			entry.Line.BackgroundColor3 = c.OutlineVariant
+		elseif entry.Header then
+			entry.Header.TextColor3 = c.OnSurfaceVariant
+		elseif entry.Button then
+			local active = entry.Index == self._selected
+			local color = if active then c.OnSecondaryContainer else c.OnSurfaceVariant
+			Common.Set(entry.Button, {
+				BackgroundColor3 = c.SecondaryContainer,
+				BackgroundTransparency = if active then 0 else 1,
+			}, instant)
+			entry.Label.TextColor3 = color
+			Typography.Apply(entry.Label, "LabelLarge", active)
+			Common.SetIconColor(entry.Icon, color)
+			if entry.Badge then
+				entry.Badge.TextColor3 = color
+			end
+			entry.Layer:SetColor(color)
+		end
+	end
+end
+
+function NavigationDrawer:SetSelected(index: number)
+	if index == self._selected then
+		return
+	end
+	self._selected = index
+	self:_render(false)
+	local item = nil
+	for _, entry in self._entries do
+		if entry.Index == index then
+			item = entry.Item
+		end
+	end
+	self.Changed:Fire(index, item)
+end
+
+function NavigationDrawer:GetSelected(): number
+	return self._selected
+end
+
+function NavigationDrawer:Open()
+	if not self._modal or self.IsOpen then
+		return
+	end
+	self.IsOpen = true
+	local root, sheet = self.Instance, self._sheet
+	root.Visible = true
+	Elevation.Apply(sheet, 1, self._theme.Colors.Shadow, UDim.new(0, CORNER))
+	TweenService:Create(sheet, Motion.Emphasized(Motion.Duration.Medium3), { Position = UDim2.fromOffset(-CORNER, 0) }):Play()
+	TweenService:Create(self._scrim, Motion.Standard(Motion.Duration.Medium1), { BackgroundTransparency = 1 - SCRIM_OPACITY }):Play()
+end
+
+function NavigationDrawer:Close()
+	if not self._modal or not self.IsOpen then
+		return
+	end
+	self.IsOpen = false
+	local sheet = self._sheet
+	local tween = TweenService:Create(sheet, Motion.Standard(Motion.Duration.Medium1), {
+		Position = UDim2.fromOffset(-self._width - CORNER, 0),
+	})
+	tween.Completed:Once(function()
+		if not self.IsOpen then
+			self.Instance.Visible = false
+			Elevation.Remove(sheet)
+		end
+	end)
+	tween:Play()
+	TweenService:Create(self._scrim, Motion.Standard(Motion.Duration.Short4), { BackgroundTransparency = 1 }):Play()
+	self.Closed:Fire()
+end
+
+function NavigationDrawer:Toggle()
+	if self.IsOpen then
+		self:Close()
+	else
+		self:Open()
+	end
+end
+
+function NavigationDrawer:SetTheme(theme)
+	self._theme = theme
+	self:_render(true)
+end
+
+function NavigationDrawer:Destroy()
+	Elevation.Remove(self._sheet)
+	self._maid:Destroy()
+	self.Changed:DisconnectAll()
+	self.Closed:DisconnectAll()
+end
+
+return NavigationDrawer
+end
+
+-- Components/NavigationRail.lua
+loaders[newNode("NavigationRail", N_Components)] = function(script, require)
+--[[
+	Material 3 Expressive Navigation rail: destinations down the side of
+	the screen on mid-sized layouts. Collapsed (96 px) it stacks icon over
+	label; expanded (220-360 px) it lays them side by side, like a drawer.
+	A menu button at the top switches between the two; an optional FAB sits
+	under it.
+
+	local rail = MD3.NavigationRail.new({
+		Items = {
+			{ Icon = "inbox", Label = "Inbox", Badge = 3 },
+			{ Icon = "send", Label = "Outbox" },
+			{ Icon = "favorite", Label = "Favorites", Badge = true },
+		},
+		Selected = 1,
+		Menu = true,                         -- the expand / collapse button
+		FAB = { Icon = "edit", Text = "Compose", Callback = function() end },
+		Parent = screenGui,
+	})
+	rail.Changed:Connect(function(index) end)
+	rail:SetExpanded(true)
+]]
+local TweenService = game:GetService("TweenService")
+
+local Root = script.Parent.Parent
+local Create = require(Root.Util.Create)
+local Maid = require(Root.Util.Maid)
+local Signal = require(Root.Util.Signal)
+local Theme = require(Root.Core.Theme)
+local Typography = require(Root.Core.Typography)
+local Shape = require(Root.Core.Shape)
+local Motion = require(Root.Core.Motion)
+local StateLayer = require(Root.Core.StateLayer)
+local Common = require(script.Parent.Common)
+local Badge = require(script.Parent.Badge)
+
+local NavigationRail = {}
+NavigationRail.__index = NavigationRail
+
+local COLLAPSED = 96 -- md.comp.nav-rail.collapsed.container-width
+local EXPANDED = 220 -- md.comp.nav-rail.expanded.container-width-minimum
+local ITEM_HEIGHT = 64 -- md.comp.nav-rail.item.container-height (vertical item)
+local EXPANDED_ITEM_HEIGHT = 56 -- horizontal item / its active indicator
+local INDICATOR = Vector2.new(56, 32) -- vertical item's active indicator
+local TOP_SPACE = 44
+
+function NavigationRail.new(props)
+	props = props or {}
+	local self = setmetatable({}, NavigationRail)
+	self._maid = Maid.new()
+	self._theme = props.Theme or Theme.Default()
+	self._selected = props.Selected or 1
+	self._expanded = props.Expanded == true
+	self._modal = props.Modal == true -- expanded over content, with a shadow
+	self._entries = {}
+	self.Changed = Signal.new()
+	self.ExpandedChanged = Signal.new()
+
+	local root = Create("Frame") {
+		Name = props.Name or "MD3NavigationRail",
+		BorderSizePixel = 0,
+		Size = UDim2.new(0, if self._expanded then EXPANDED else COLLAPSED, 1, 0),
+		Position = props.Position or UDim2.fromScale(0, 0),
+		ZIndex = props.ZIndex or 30,
+	}
+	self.Instance = root
+	Create("UIPadding") { PaddingTop = UDim.new(0, TOP_SPACE - 8), Parent = root }
+	Create("UIListLayout") {
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		FillDirection = Enum.FillDirection.Vertical,
+		HorizontalAlignment = Enum.HorizontalAlignment.Left,
+		Padding = UDim.new(0, 4),
+		Parent = root,
+	}
+
+	-- Header: menu button and FAB.
+	-- (Each header button sits in a full-width slot: the root's layout
+	-- ignores Position, the slot doesn't.)
+	local function slot(name, height, order)
+		return Create("Frame") {
+			Name = name,
+			BackgroundTransparency = 1,
+			Size = UDim2.new(1, 0, 0, height),
+			LayoutOrder = order,
+			Parent = root,
+		}
+	end
+	if props.Menu ~= false then
+		local menu = Create("TextButton") {
+			Name = "MenuButton",
+			AutoButtonColor = false,
+			Text = "",
+			BackgroundTransparency = 1,
+			Size = UDim2.fromOffset(48, 48),
+			ZIndex = root.ZIndex + 1,
+			Parent = slot("MenuSlot", 48, 1),
+		}
+		Shape.Corner(Shape.Full, menu)
+		self._menuButton = menu
+		self._menuIcon = Common.Icon(if self._expanded then "menu_open" else "menu", 24, menu, {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			ZIndex = menu.ZIndex + 3,
+		})
+		self._menuLayer = StateLayer.new(menu, Color3.new(1, 1, 1), Shape.Full)
+		self._maid:GiveTask(self._menuLayer)
+		Common.BindPress(self._maid, menu, self._menuLayer)
+		self._maid:GiveTask(menu.Activated:Connect(function()
+			self:SetExpanded(not self._expanded)
+		end))
+	end
+	if props.FAB then
+		local spec = props.FAB
+		local fab = Create("TextButton") {
+			Name = "FAB",
+			AutoButtonColor = false,
+			Text = "",
+			BorderSizePixel = 0,
+			Size = UDim2.fromOffset(56, 56),
+			ZIndex = root.ZIndex + 1,
+			Parent = slot("FABSlot", 56, 2),
+		}
+		Shape.Corner(Shape.Large, fab)
+		local content = Create("Frame") {
+			Name = "Content",
+			BackgroundTransparency = 1,
+			Size = UDim2.fromScale(1, 1),
+			ZIndex = fab.ZIndex + 3,
+			Parent = fab,
+		}
+		self._fabPadding = Create("UIPadding") { PaddingLeft = UDim.new(0, 16), Parent = content }
+		Create("UIListLayout") {
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			FillDirection = Enum.FillDirection.Horizontal,
+			VerticalAlignment = Enum.VerticalAlignment.Center,
+			Padding = UDim.new(0, 12),
+			Parent = content,
+		}
+		self._fabContent = content
+		self._fab = fab
+		self._fabIcon = Common.Icon(spec.Icon or "edit", 24, content, { LayoutOrder = 1, ZIndex = content.ZIndex })
+		self._fabLabel = Create("TextLabel") {
+			Name = "Label",
+			BackgroundTransparency = 1,
+			AutomaticSize = Enum.AutomaticSize.X,
+			Size = UDim2.fromScale(0, 1),
+			Text = spec.Text or "",
+			LayoutOrder = 2,
+			ZIndex = content.ZIndex,
+			Parent = content,
+		}
+		Typography.Apply(self._fabLabel, "TitleMedium")
+		self._fabLayer = StateLayer.new(fab, Color3.new(1, 1, 1), Shape.Large)
+		self._maid:GiveTask(self._fabLayer)
+		Common.BindPress(self._maid, fab, self._fabLayer)
+		self.FABActivated = Signal.new()
+		self._maid:GiveTask(fab.Activated:Connect(function()
+			self.FABActivated:Fire()
+			if spec.Callback then
+				task.spawn(spec.Callback)
+			end
+		end))
+		-- A little air between the header and the destinations.
+		Create("Frame") { Name = "Gap", BackgroundTransparency = 1, Size = UDim2.fromOffset(1, 12), LayoutOrder = 3, Parent = root }
+	end
+
+	for index, item in props.Items or {} do
+		self:_buildItem(index, item)
+	end
+
+	self:_layout(true)
+	self:_render(true)
+	self._maid:GiveTask(self._theme.Changed:Connect(function()
+		self:_render(true)
+	end))
+	if props.Parent then
+		root.Parent = props.Parent
+	end
+	return self
+end
+
+function NavigationRail:_buildItem(index: number, item)
+	local root = self.Instance
+	local button = Create("TextButton") {
+		Name = item.Label or ("Item" .. index),
+		AutoButtonColor = false,
+		Text = "",
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, ITEM_HEIGHT),
+		LayoutOrder = 10 + index,
+		ZIndex = root.ZIndex + 1,
+		Parent = root,
+	}
+	local indicator = Create("Frame") {
+		Name = "Indicator",
+		BorderSizePixel = 0,
+		ZIndex = button.ZIndex,
+		Parent = button,
+	}
+	Shape.Corner(Shape.Full, indicator)
+	local layer = StateLayer.new(indicator, Color3.new(1, 1, 1), Shape.Full)
+	self._maid:GiveTask(layer)
+	Common.BindPress(self._maid, button, layer, { Surface = indicator })
+
+	local icon = Common.Icon(item.Icon, 24, button, { ZIndex = button.ZIndex + 3 })
+	local badge = nil
+	if item.Badge ~= nil then
+		badge = Badge.new({ Parent = icon, Value = if item.Badge == true then nil else item.Badge, Theme = self._theme })
+	end
+	local label = Create("TextLabel") {
+		Name = "Label",
+		BackgroundTransparency = 1,
+		Text = item.Label or "",
+		ZIndex = button.ZIndex + 3,
+		Parent = button,
+	}
+	self._maid:GiveTask(button.Activated:Connect(function()
+		self:SetSelected(index)
+	end))
+	table.insert(self._entries, { Button = button, Indicator = indicator, Layer = layer, Icon = icon, Label = label, Badge = badge })
+end
+
+-- Places every item's parts for the collapsed or expanded layout.
+function NavigationRail:_layout(instant: boolean)
+	local expanded = self._expanded
+	local width = if expanded then EXPANDED else COLLAPSED
+	Common.Set(self.Instance, { Size = UDim2.new(0, width, 1, 0) }, instant, Motion.Emphasized(Motion.Duration.Medium2))
+
+	-- Header: centered when collapsed, 20 px in when expanded.
+	local headerX = if expanded then 20 else (COLLAPSED - 56) / 2
+	if self._menuButton then
+		self._menuButton.Position = UDim2.fromOffset(headerX + 4, 0)
+		Common.SetIcon(self._menuIcon, if expanded then "menu_open" else "menu")
+	end
+	if self._fab then
+		-- Collapsed: a 56 px FAB. Expanded: an extended FAB with its label.
+		local fab = self._fab
+		self._fabLabel.Visible = expanded
+		fab.Position = UDim2.fromOffset(headerX, 0)
+		fab.Size = UDim2.fromOffset(if expanded then 0 else 56, 56)
+		fab.AutomaticSize = if expanded then Enum.AutomaticSize.X else Enum.AutomaticSize.None
+		self._fabContent.Size = if expanded then UDim2.fromScale(0, 1) else UDim2.fromScale(1, 1)
+		self._fabContent.AutomaticSize = if expanded then Enum.AutomaticSize.X else Enum.AutomaticSize.None
+		self._fabPadding.PaddingRight = UDim.new(0, if expanded then 20 else 0)
+	end
+
+	for _, entry in self._entries do
+		local button, indicator, icon, label = entry.Button, entry.Indicator, entry.Icon, entry.Label
+		if expanded then
+			button.Size = UDim2.new(1, 0, 0, EXPANDED_ITEM_HEIGHT)
+			indicator.AnchorPoint = Vector2.new(0, 0.5)
+			indicator.Position = UDim2.new(0, 20, 0.5, 0)
+			indicator.Size = UDim2.new(1, -40, 0, EXPANDED_ITEM_HEIGHT)
+			icon.AnchorPoint = Vector2.new(0, 0.5)
+			icon.Position = UDim2.new(0, 36, 0.5, 0)
+			label.AnchorPoint = Vector2.new(0, 0.5)
+			label.Position = UDim2.new(0, 36 + 24 + 8, 0.5, 0)
+			label.Size = UDim2.new(1, -(36 + 24 + 8 + 28), 0, 20)
+			label.TextXAlignment = Enum.TextXAlignment.Left
+			Typography.Apply(label, "LabelLarge")
+		else
+			button.Size = UDim2.new(1, 0, 0, ITEM_HEIGHT)
+			indicator.AnchorPoint = Vector2.new(0.5, 0)
+			indicator.Position = UDim2.new(0.5, 0, 0, 6)
+			indicator.Size = UDim2.fromOffset(INDICATOR.X, INDICATOR.Y)
+			icon.AnchorPoint = Vector2.new(0.5, 0.5)
+			icon.Position = UDim2.new(0.5, 0, 0, 6 + INDICATOR.Y / 2)
+			label.AnchorPoint = Vector2.new(0.5, 0)
+			label.Position = UDim2.new(0.5, 0, 0, 6 + INDICATOR.Y + 4)
+			label.Size = UDim2.new(1, -8, 0, 16)
+			label.TextXAlignment = Enum.TextXAlignment.Center
+			Typography.Apply(label, "LabelMedium")
+		end
+	end
+	self:_render(true)
+end
+
+function NavigationRail:_render(instant: boolean)
+	local c = self._theme.Colors
+	self.Instance.BackgroundColor3 = if self._expanded and self._modal then c.SurfaceContainer else c.Surface
+	if self._menuIcon then
+		Common.SetIconColor(self._menuIcon, c.OnSurfaceVariant)
+		self._menuLayer:SetColor(c.OnSurfaceVariant)
+	end
+	if self._fab then
+		self._fab.BackgroundColor3 = c.PrimaryContainer
+		Common.SetIconColor(self._fabIcon, c.OnPrimaryContainer)
+		self._fabLabel.TextColor3 = c.OnPrimaryContainer
+		self._fabLayer:SetColor(c.OnPrimaryContainer)
+	end
+	for index, entry in self._entries do
+		local active = index == self._selected
+		-- md.comp.nav-rail.item.*: the label is secondary-colored when active
+		-- (collapsed); expanded items read like drawer items.
+		local iconColor = if active then c.OnSecondaryContainer else c.OnSurfaceVariant
+		local labelColor
+		if active then
+			labelColor = if self._expanded then c.OnSecondaryContainer else c.Secondary
+		else
+			labelColor = c.OnSurfaceVariant
+		end
+		Common.Set(entry.Indicator, {
+			BackgroundColor3 = c.SecondaryContainer,
+			BackgroundTransparency = if active then 0 else 1,
+		}, instant)
+		Common.SetIconColor(entry.Icon, iconColor)
+		entry.Label.TextColor3 = labelColor
+		entry.Layer:SetColor(c.OnSurface)
+	end
+end
+
+function NavigationRail:SetSelected(index: number)
+	if index == self._selected or not self._entries[index] then
+		return
+	end
+	self._selected = index
+	self:_render(false)
+	self.Changed:Fire(index)
+end
+
+function NavigationRail:GetSelected(): number
+	return self._selected
+end
+
+function NavigationRail:SetExpanded(expanded: boolean)
+	if self._expanded == expanded then
+		return
+	end
+	self._expanded = expanded
+	self:_layout(false)
+	self.ExpandedChanged:Fire(expanded)
+end
+
+function NavigationRail:SetBadge(index: number, value)
+	local entry = self._entries[index]
+	if not entry then
+		return
+	end
+	if value == nil then
+		if entry.Badge then
+			entry.Badge:Destroy()
+			entry.Badge = nil
+		end
+	else
+		entry.Badge = entry.Badge or Badge.new({ Parent = entry.Icon, Theme = self._theme })
+		entry.Badge:SetValue(if value == true then nil else value)
+	end
+end
+
+function NavigationRail:SetTheme(theme)
+	self._theme = theme
+	self:_render(true)
+end
+
+function NavigationRail:Destroy()
+	self._maid:Destroy()
+	self.Changed:DisconnectAll()
+	self.ExpandedChanged:DisconnectAll()
+	if self.FABActivated then
+		self.FABActivated:DisconnectAll()
+	end
+	self.Instance:Destroy()
+end
+
+return NavigationRail
 end
 
 -- Components/ProgressIndicator.lua
@@ -2241,6 +6273,1123 @@ end
 return RadioButton
 end
 
+-- Components/Search.lua
+loaders[newNode("Search", N_Components)] = function(script, require)
+--[[
+	Material 3 Search: a pill-shaped search bar, and a docked search view
+	that drops down under it with suggestions while typing.
+
+	local search = MD3.Search.new({
+		Placeholder = "Search players",
+		LeadingIcon = "search",              -- or "menu", "arrow_back"...
+		TrailingIcons = { { Icon = "mic", Callback = function() end } },
+		Suggestions = { "Alice", "Bob", "Carol" },   -- or function(query) return { ... } end
+		Parent = frame,
+	})
+	search.Changed:Connect(function(text) end)
+	search.Submitted:Connect(function(text) end)           -- Enter
+	search.SuggestionChosen:Connect(function(text, index) end)
+]]
+local Root = script.Parent.Parent
+local Create = require(Root.Util.Create)
+local Maid = require(Root.Util.Maid)
+local Signal = require(Root.Util.Signal)
+local Theme = require(Root.Core.Theme)
+local Typography = require(Root.Core.Typography)
+local Shape = require(Root.Core.Shape)
+local Motion = require(Root.Core.Motion)
+local Elevation = require(Root.Core.Elevation)
+local StateLayer = require(Root.Core.StateLayer)
+local Common = require(script.Parent.Common)
+
+local Search = {}
+Search.__index = Search
+
+local HEIGHT = 56 -- md.comp.search-bar.container-height
+local ROW = 56
+local MAX_ROWS = 6
+local GAP = 2 -- md.comp.search-view.contained.docked.bar-results-gap
+
+function Search.new(props)
+	props = props or {}
+	local self = setmetatable({}, Search)
+	self._maid = Maid.new()
+	self._rowMaid = Maid.new()
+	self._theme = props.Theme or Theme.Default()
+	self._suggestions = props.Suggestions
+	self._layer = props.ViewParent
+	self._rows = {}
+	self._buttons = {}
+	self.IsViewOpen = false
+	self.Changed = Signal.new()
+	self.Submitted = Signal.new()
+	self.SuggestionChosen = Signal.new()
+	self.LeadingActivated = Signal.new()
+
+	local bar = Create("Frame") {
+		Name = props.Name or "MD3Search",
+		BorderSizePixel = 0,
+		Size = props.Size or UDim2.new(1, 0, 0, HEIGHT),
+		LayoutOrder = props.LayoutOrder or 0,
+	}
+	Shape.Corner(Shape.Full, bar)
+	Create("UIPadding") { PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 4), Parent = bar }
+	Create("UIListLayout") {
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		FillDirection = Enum.FillDirection.Horizontal,
+		VerticalAlignment = Enum.VerticalAlignment.Center,
+		Padding = UDim.new(0, 4),
+		Parent = bar,
+	}
+	self.Instance = bar
+
+	local function iconButton(name, icon, order, onActivated)
+		local btn = Create("TextButton") {
+			Name = name,
+			AutoButtonColor = false,
+			Text = "",
+			BackgroundTransparency = 1,
+			Size = UDim2.fromOffset(48, 48),
+			LayoutOrder = order,
+			Parent = bar,
+		}
+		Shape.Corner(Shape.Full, btn)
+		local glyph = Common.Icon(icon, 24, btn, {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			ZIndex = btn.ZIndex + 3,
+		})
+		local layer = StateLayer.new(btn, Color3.new(1, 1, 1), Shape.Full)
+		self._maid:GiveTask(layer)
+		Common.BindPress(self._maid, btn, layer)
+		self._maid:GiveTask(btn.Activated:Connect(onActivated))
+		local entry = { Button = btn, Icon = glyph, Layer = layer }
+		table.insert(self._buttons, entry)
+		return entry
+	end
+
+	self._leading = iconButton("Leading", props.LeadingIcon or "search", 1, function()
+		self.LeadingActivated:Fire()
+		self:Focus()
+	end)
+
+	local trailingCount = #(props.TrailingIcons or {})
+	local box = Create("TextBox") {
+		Name = "Input",
+		BackgroundTransparency = 1,
+		ClearTextOnFocus = false,
+		Size = UDim2.new(1, -(52 + 52 * (trailingCount + 1)), 1, 0),
+		Text = props.Text or "",
+		PlaceholderText = props.Placeholder or "Search",
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		LayoutOrder = 2,
+		Parent = bar,
+	}
+	Typography.Apply(box, "BodyLarge")
+	self._box = box
+
+	-- The clear button shows while there's text.
+	self._clear = iconButton("Clear", "close", 3, function()
+		box.Text = ""
+		self:Focus()
+	end)
+	self._clear.Button.Visible = box.Text ~= ""
+	self._trailing = {}
+	for i, spec in props.TrailingIcons or {} do
+		local entry = iconButton(spec.Icon, spec.Icon, 3 + i, function()
+			if spec.Callback then
+				task.spawn(spec.Callback)
+			end
+		end)
+		table.insert(self._trailing, entry)
+	end
+
+	-- The docked view: a results panel under the bar, on the ScreenGui.
+	local view = Create("Frame") {
+		Name = "MD3SearchView",
+		BorderSizePixel = 0,
+		ClipsDescendants = true,
+		Visible = false,
+		Size = UDim2.fromOffset(0, 0),
+		ZIndex = props.ViewZIndex or 940,
+	}
+	Shape.Corner(Shape.Medium, view) -- md.comp.search-view.contained.docked.results-shape
+	local results = Create("Frame") {
+		Name = "Results",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = view.ZIndex,
+		Parent = view,
+	}
+	Create("UIPadding") { PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4), Parent = results }
+	Create("UIListLayout") { SortOrder = Enum.SortOrder.LayoutOrder, Parent = results }
+	self._view = view
+	self._results = results
+	self._maid:GiveTask(view)
+
+	self._maid:GiveTask(box:GetPropertyChangedSignal("Text"):Connect(function()
+		self._clear.Button.Visible = box.Text ~= ""
+		self.Changed:Fire(box.Text)
+		if self._focused then
+			self:_refresh()
+		end
+	end))
+	self._maid:GiveTask(box.Focused:Connect(function()
+		self._focused = true
+		self:_refresh()
+	end))
+	self._maid:GiveTask(box.FocusLost:Connect(function(enterPressed)
+		self._focused = false
+		if enterPressed then
+			self.Submitted:Fire(box.Text)
+			self:CloseView()
+		else
+			-- Give a click on a suggestion time to land before closing.
+			task.delay(0.15, function()
+				if not self._focused then
+					self:CloseView()
+				end
+			end)
+		end
+	end))
+
+	self:_applyTheme()
+	self._maid:GiveTask(self._theme.Changed:Connect(function()
+		self:_applyTheme()
+	end))
+	if props.Parent then
+		bar.Parent = props.Parent
+	end
+	return self
+end
+
+function Search:_applyTheme()
+	local c = self._theme.Colors
+	self.Instance.BackgroundColor3 = c.SurfaceContainerHigh
+	self._view.BackgroundColor3 = c.SurfaceContainerHigh
+	self._box.TextColor3 = c.OnSurface
+	self._box.PlaceholderColor3 = c.OnSurfaceVariant
+	for _, entry in self._buttons do
+		local color = if entry == self._leading then c.OnSurface else c.OnSurfaceVariant
+		Common.SetIconColor(entry.Icon, color)
+		entry.Layer:SetColor(color)
+	end
+	for _, row in self._rows do
+		row.Label.TextColor3 = c.OnSurface
+		Common.SetIconColor(row.Icon, c.OnSurfaceVariant)
+		row.Layer:SetColor(c.OnSurface)
+	end
+end
+
+-- Suggestions for the current text: the function's answer, or the list
+-- filtered by the text (case-insensitive; everything when empty).
+function Search:_matches(query: string): { string }
+	local source = self._suggestions
+	if type(source) == "function" then
+		local ok, list = pcall(source, query)
+		return if ok and type(list) == "table" then list else {}
+	end
+	local found = {}
+	local needle = string.lower(query)
+	for _, text in source or {} do
+		if needle == "" or string.find(string.lower(tostring(text)), needle, 1, true) then
+			table.insert(found, tostring(text))
+		end
+	end
+	return found
+end
+
+function Search:_refresh()
+	local matches = self:_matches(self._box.Text)
+	self._rowMaid:DoCleaning()
+	for _, row in self._rows do
+		row.Button:Destroy()
+	end
+	self._rows = {}
+	if #matches == 0 then
+		self:CloseView()
+		return
+	end
+	local c = self._theme.Colors
+	for index, text in matches do
+		if index > MAX_ROWS then
+			break
+		end
+		local button = Create("TextButton") {
+			Name = "Suggestion" .. index,
+			AutoButtonColor = false,
+			Text = "",
+			BackgroundTransparency = 1,
+			Size = UDim2.new(1, 0, 0, ROW),
+			LayoutOrder = index,
+			ZIndex = self._view.ZIndex,
+			Parent = self._results,
+		}
+		local icon = Common.Icon(if self._box.Text == "" then "history" else "search", 24, button, {
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.new(0, 16, 0.5, 0),
+			ZIndex = button.ZIndex + 3,
+		})
+		local label = Create("TextLabel") {
+			Name = "Label",
+			BackgroundTransparency = 1,
+			Position = UDim2.fromOffset(56, 0),
+			Size = UDim2.new(1, -72, 1, 0),
+			Text = text,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			ZIndex = button.ZIndex + 3,
+			Parent = button,
+		}
+		Typography.Apply(label, "BodyLarge")
+		label.TextColor3 = c.OnSurface
+		Common.SetIconColor(icon, c.OnSurfaceVariant)
+		local layer = StateLayer.new(button, c.OnSurface)
+		self._rowMaid:GiveTask(layer)
+		Common.BindPress(self._rowMaid, button, layer)
+		self._rowMaid:GiveTask(button.Activated:Connect(function()
+			self._box.Text = text
+			self.SuggestionChosen:Fire(text, index)
+			self:CloseView()
+		end))
+		table.insert(self._rows, { Button = button, Label = label, Icon = icon, Layer = layer })
+	end
+	self:_openView(math.min(#matches, MAX_ROWS))
+end
+
+function Search:_openView(rows: number)
+	local layer = self._layer or Common.LayerOf(self.Instance)
+	if not layer then
+		return
+	end
+	local view, bar = self._view, self.Instance
+	view.Parent = layer
+	local pos = Common.PositionIn(bar, layer)
+	local width = bar.AbsoluteSize.X
+	local height = rows * ROW + 8
+	view.Position = UDim2.fromOffset(pos.X, pos.Y + bar.AbsoluteSize.Y + GAP)
+	if not self.IsViewOpen then
+		self.IsViewOpen = true
+		view.Visible = true
+		view.Size = UDim2.fromOffset(width, 0)
+		Elevation.Apply(view, 3, self._theme.Colors.Shadow, Shape.Medium)
+	end
+	Common.Set(view, { Size = UDim2.fromOffset(width, height) }, false, Motion.Emphasized(Motion.Duration.Medium1))
+end
+
+function Search:CloseView()
+	if not self.IsViewOpen then
+		return
+	end
+	self.IsViewOpen = false
+	Elevation.Remove(self._view)
+	self._view.Visible = false
+end
+
+function Search:Focus()
+	pcall(function()
+		self._box:CaptureFocus()
+	end)
+end
+
+function Search:SetText(text: string)
+	self._box.Text = text
+end
+
+function Search:GetText(): string
+	return self._box.Text
+end
+
+-- New suggestions (a list, or a function(query) -> list).
+function Search:SetSuggestions(source)
+	self._suggestions = source
+	if self.IsViewOpen then
+		self:_refresh()
+	end
+end
+
+function Search:SetTheme(theme)
+	self._theme = theme
+	self:_applyTheme()
+end
+
+function Search:Destroy()
+	Elevation.Remove(self._view)
+	self._rowMaid:DoCleaning()
+	self._maid:Destroy()
+	self.Changed:DisconnectAll()
+	self.Submitted:DisconnectAll()
+	self.SuggestionChosen:DisconnectAll()
+	self.LeadingActivated:DisconnectAll()
+	self.Instance:Destroy()
+end
+
+return Search
+end
+
+-- Components/SegmentedButton.lua
+loaders[newNode("SegmentedButton", N_Components)] = function(script, require)
+--[[
+	Material 3 Segmented button: 2-5 outlined segments in one pill, for
+	picking an option (single select) or several (multi select). A selected
+	segment fills with the secondary container and shows a check mark.
+	(M3 Expressive suggests a connected ButtonGroup for new designs; this
+	is the classic component.)
+
+	local seg = MD3.SegmentedButton.new({
+		Segments = { { Text = "Day" }, { Text = "Week" }, { Text = "Month", Icon = "calendar_month" } },
+		Selected = 1,              -- or { 1, 3 } with Multi = true
+		Multi = false,
+		Parent = frame,
+	})
+	seg.Changed:Connect(function(selected) end)   -- index, or a list of indices when Multi
+]]
+local Root = script.Parent.Parent
+local Create = require(Root.Util.Create)
+local Maid = require(Root.Util.Maid)
+local Signal = require(Root.Util.Signal)
+local Theme = require(Root.Core.Theme)
+local Typography = require(Root.Core.Typography)
+local Shape = require(Root.Core.Shape)
+local StateLayer = require(Root.Core.StateLayer)
+local Common = require(script.Parent.Common)
+
+local SegmentedButton = {}
+SegmentedButton.__index = SegmentedButton
+
+local HEIGHT = 40
+local ICON = 18
+
+function SegmentedButton.new(props)
+	props = props or {}
+	local self = setmetatable({}, SegmentedButton)
+	self._maid = Maid.new()
+	self._theme = props.Theme or Theme.Default()
+	self._multi = props.Multi == true
+	self._required = props.Required ~= false -- single select keeps one selected
+	self._entries = {}
+	self._selected = {}
+	self.Changed = Signal.new()
+
+	local initial = props.Selected
+	if type(initial) == "number" then
+		self._selected[initial] = true
+	elseif type(initial) == "table" then
+		for _, index in initial do
+			self._selected[index] = true
+		end
+	elseif not self._multi and self._required then
+		self._selected[1] = true
+	end
+
+	local root = Create("Frame") {
+		Name = props.Name or "MD3SegmentedButton",
+		BackgroundTransparency = 1,
+		Size = props.Size or UDim2.new(1, 0, 0, HEIGHT),
+		LayoutOrder = props.LayoutOrder or 0,
+	}
+	Shape.Corner(Shape.Full, root)
+	self._stroke = Create("UIStroke") {
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		Thickness = 1,
+		Parent = root,
+	}
+	self.Instance = root
+
+	-- Clips the selected fills to the pill (ClipsDescendants would leave
+	-- square ends).
+	local ok, clip = pcall(Instance.new, "CanvasGroup")
+	if not ok then
+		clip = Instance.new("Frame")
+		clip.ClipsDescendants = true
+	end
+	clip.Name = "Clip"
+	clip.BackgroundTransparency = 1
+	clip.Size = UDim2.fromScale(1, 1)
+	Shape.Corner(Shape.Full, clip)
+	clip.Parent = root
+	Create("UIListLayout") {
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		FillDirection = Enum.FillDirection.Horizontal,
+		Parent = clip,
+	}
+
+	local specs = props.Segments or {}
+	for index, spec in specs do
+		local segment = Create("TextButton") {
+			Name = spec.Text or ("Segment" .. index),
+			AutoButtonColor = false,
+			Text = "",
+			BorderSizePixel = 0,
+			Size = UDim2.new(1 / math.max(#specs, 1), 0, 1, 0),
+			LayoutOrder = index,
+			Parent = clip,
+		}
+		local divider = nil
+		if index > 1 then
+			divider = Create("Frame") {
+				Name = "Divider",
+				BorderSizePixel = 0,
+				Size = UDim2.new(0, 1, 1, 0),
+				ZIndex = segment.ZIndex + 4,
+				Parent = segment,
+			}
+		end
+		local content = Create("Frame") {
+			Name = "Content",
+			BackgroundTransparency = 1,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(0, ICON),
+			AutomaticSize = Enum.AutomaticSize.X,
+			ZIndex = segment.ZIndex + 3,
+			Parent = segment,
+		}
+		Create("UIListLayout") {
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			FillDirection = Enum.FillDirection.Horizontal,
+			VerticalAlignment = Enum.VerticalAlignment.Center,
+			Padding = UDim.new(0, 8),
+			Parent = content,
+		}
+		local entry = { Segment = segment, Divider = divider, Spec = spec }
+		entry.Check = Common.Icon("check", ICON, content, { Name = "Check", LayoutOrder = 1, ZIndex = content.ZIndex, Managed = false })
+		if spec.Icon then
+			entry.Icon = Common.Icon(spec.Icon, ICON, content, { LayoutOrder = 2, ZIndex = content.ZIndex, Managed = false })
+		end
+		if spec.Text then
+			entry.Label = Create("TextLabel") {
+				Name = "Label",
+				BackgroundTransparency = 1,
+				AutomaticSize = Enum.AutomaticSize.X,
+				Size = UDim2.fromOffset(0, 20),
+				Text = spec.Text,
+				LayoutOrder = 3,
+				ZIndex = content.ZIndex,
+				Parent = content,
+			}
+			Typography.Apply(entry.Label, "LabelLarge")
+		end
+		entry.Layer = StateLayer.new(segment, Color3.new(1, 1, 1))
+		self._maid:GiveTask(entry.Layer)
+		Common.BindPress(self._maid, segment, entry.Layer, {
+			Disabled = function()
+				return spec.Disabled == true
+			end,
+		})
+		self._maid:GiveTask(segment.Activated:Connect(function()
+			if not spec.Disabled then
+				self:_toggle(index)
+			end
+		end))
+		table.insert(self._entries, entry)
+	end
+
+	self:_render()
+	self._maid:GiveTask(self._theme.Changed:Connect(function()
+		self:_render()
+	end))
+	if props.Parent then
+		root.Parent = props.Parent
+	end
+	return self
+end
+
+function SegmentedButton:_toggle(index: number)
+	if self._multi then
+		self._selected[index] = not self._selected[index] or nil
+	else
+		if self._selected[index] then
+			if self._required then
+				return
+			end
+			self._selected[index] = nil
+		else
+			table.clear(self._selected)
+			self._selected[index] = true
+		end
+	end
+	self:_render()
+	self.Changed:Fire(self:GetSelected())
+end
+
+function SegmentedButton:_render()
+	local c = self._theme.Colors
+	self._stroke.Color = c.Outline
+	for index, entry in self._entries do
+		local selected = self._selected[index] == true
+		local fade = if entry.Spec.Disabled then 0.62 else 0
+		local color = if selected then c.OnSecondaryContainer else c.OnSurface
+		Common.Set(entry.Segment, {
+			BackgroundColor3 = c.SecondaryContainer,
+			BackgroundTransparency = if selected then 0 else 1,
+		})
+		if entry.Divider then
+			entry.Divider.BackgroundColor3 = c.Outline
+		end
+		-- The check replaces the icon when selected (or shows alone).
+		entry.Check.Visible = selected
+		if entry.Icon then
+			entry.Icon.Visible = not selected
+		end
+		Common.SetIconColor(entry.Check, color, fade)
+		Common.SetIconColor(entry.Icon, color, fade)
+		if entry.Label then
+			entry.Label.TextColor3 = color
+			entry.Label.TextTransparency = fade
+		end
+		entry.Layer:SetColor(color)
+	end
+end
+
+-- The selected index (single select, nil if none), or a sorted list of
+-- indices (multi select).
+function SegmentedButton:GetSelected()
+	if not self._multi then
+		for index in self._selected do
+			return index
+		end
+		return nil
+	end
+	local list = {}
+	for index in self._selected do
+		table.insert(list, index)
+	end
+	table.sort(list)
+	return list
+end
+
+-- Selects / deselects a segment without firing Changed.
+function SegmentedButton:SetSelected(index: number, selected: boolean?)
+	if selected == false then
+		self._selected[index] = nil
+	else
+		if not self._multi then
+			table.clear(self._selected)
+		end
+		self._selected[index] = true
+	end
+	self:_render()
+end
+
+function SegmentedButton:SetTheme(theme)
+	self._theme = theme
+	self:_render()
+end
+
+function SegmentedButton:Destroy()
+	self._maid:Destroy()
+	self.Changed:DisconnectAll()
+	self.Instance:Destroy()
+end
+
+return SegmentedButton
+end
+
+-- Components/SideSheet.lua
+loaders[newNode("SideSheet", N_Components)] = function(script, require)
+--[[
+	Material 3 Side sheet: secondary content along the right edge. Modal
+	sheets slide in over a scrim (rounded on the left, closed by the close
+	button or a tap outside); standard sheets are a plain panel beside the
+	content.
+
+	local sheet = MD3.SideSheet.new({
+		Title = "Filters",
+		Modal = true,
+		Width = 320,                 -- 256-400
+		Back = false,                -- a back arrow before the title
+		Actions = { { Text = "Apply", Callback = function() end }, { Text = "Cancel" } },
+		Parent = screenGui,
+	})
+	someFrame.Parent = sheet.Content  -- scrolling content area
+	sheet:Show()
+]]
+local TweenService = game:GetService("TweenService")
+
+local Root = script.Parent.Parent
+local Create = require(Root.Util.Create)
+local Maid = require(Root.Util.Maid)
+local Signal = require(Root.Util.Signal)
+local Theme = require(Root.Core.Theme)
+local Typography = require(Root.Core.Typography)
+local Shape = require(Root.Core.Shape)
+local Motion = require(Root.Core.Motion)
+local Elevation = require(Root.Core.Elevation)
+local StateLayer = require(Root.Core.StateLayer)
+local Common = require(script.Parent.Common)
+local Button = require(script.Parent.Button)
+
+local SideSheet = {}
+SideSheet.__index = SideSheet
+
+local CORNER = 16 -- md.comp.sheet.side.docked.modal.container-shape (16 0 0 16)
+local HEADER = 72
+local SCRIM_OPACITY = 0.32
+
+function SideSheet.new(props)
+	props = props or {}
+	local self = setmetatable({}, SideSheet)
+	self._maid = Maid.new()
+	self._theme = props.Theme or Theme.Default()
+	self._modal = props.Modal ~= false
+	self._width = math.clamp(props.Width or 320, 256, 400)
+	self._buttons = {}
+	self.IsOpen = not self._modal
+	self.Dismissed = Signal.new()
+	self.BackRequested = Signal.new()
+
+	local root = Create("Frame") {
+		Name = props.Name or "MD3SideSheet",
+		BackgroundTransparency = 1,
+		AnchorPoint = if self._modal then Vector2.new(0, 0) else Vector2.new(1, 0),
+		Position = if self._modal then UDim2.fromScale(0, 0) else UDim2.fromScale(1, 0),
+		Size = if self._modal then UDim2.fromScale(1, 1) else UDim2.new(0, self._width, 1, 0),
+		Visible = not self._modal,
+		ZIndex = props.ZIndex or (if self._modal then 850 else 20),
+	}
+	self.Instance = root
+	self._maid:GiveTask(root)
+	if self._modal then
+		self._scrim = Common.Scrim(root, root.ZIndex, function()
+			self:Hide()
+		end, self._maid)
+	end
+
+	-- Modal: it runs CORNER px past the right edge so only the left corners
+	-- show rounded; sliding AnchorPoint.X from 0 to 1 moves it by its width.
+	local inset = if self._modal then CORNER else 0
+	local sheet = Create("TextButton") { -- catches taps so they don't reach the scrim
+		Name = "Sheet",
+		AutoButtonColor = false,
+		Text = "",
+		BorderSizePixel = 0,
+		AnchorPoint = if self._modal then Vector2.new(0, 0) else Vector2.new(0, 0),
+		Position = if self._modal then UDim2.new(1, inset, 0, 0) else UDim2.fromScale(0, 0),
+		Size = UDim2.new(0, self._width + inset, 1, 0),
+		ZIndex = root.ZIndex + 1,
+		Parent = root,
+	}
+	if self._modal then
+		Shape.Corner(UDim.new(0, CORNER), sheet)
+	else
+		self._divider = Create("Frame") {
+			Name = "Divider",
+			BorderSizePixel = 0,
+			Size = UDim2.new(0, 1, 1, 0),
+			ZIndex = sheet.ZIndex + 1,
+			Parent = sheet,
+		}
+	end
+	self._sheet = sheet
+
+	-- Everything inside stays clear of the hidden right-hand strip.
+	local body = Create("Frame") {
+		Name = "Body",
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, -inset, 1, 0),
+		ZIndex = sheet.ZIndex,
+		Parent = sheet,
+	}
+
+	-- Header: [back] title ... close
+	local header = Create("Frame") {
+		Name = "Header",
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, HEADER),
+		ZIndex = body.ZIndex,
+		Parent = body,
+	}
+	Create("UIPadding") { PaddingLeft = UDim.new(0, if props.Back then 12 else 24), PaddingRight = UDim.new(0, 12), Parent = header }
+	Create("UIListLayout") {
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		FillDirection = Enum.FillDirection.Horizontal,
+		VerticalAlignment = Enum.VerticalAlignment.Center,
+		Padding = UDim.new(0, 4),
+		Parent = header,
+	}
+	local function iconButton(name, icon, order, onActivated)
+		local btn = Create("TextButton") {
+			Name = name,
+			AutoButtonColor = false,
+			Text = "",
+			BackgroundTransparency = 1,
+			Size = UDim2.fromOffset(48, 48),
+			LayoutOrder = order,
+			ZIndex = header.ZIndex,
+			Parent = header,
+		}
+		Shape.Corner(Shape.Full, btn)
+		local glyph = Common.Icon(icon, 24, btn, {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			ZIndex = btn.ZIndex + 3,
+		})
+		local layer = StateLayer.new(btn, Color3.new(1, 1, 1), Shape.Full)
+		self._maid:GiveTask(layer)
+		Common.BindPress(self._maid, btn, layer)
+		self._maid:GiveTask(btn.Activated:Connect(onActivated))
+		return { Button = btn, Icon = glyph, Layer = layer }
+	end
+	self._headerButtons = {}
+	if props.Back then
+		table.insert(self._headerButtons, iconButton("Back", "arrow_back", 1, function()
+			self.BackRequested:Fire()
+		end))
+	end
+	local reserved = (if props.Back then 52 else 0) + (if props.Close ~= false then 52 else 0)
+	self._title = Create("TextLabel") {
+		Name = "Title",
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, -reserved, 1, 0),
+		Text = props.Title or "",
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		LayoutOrder = 2,
+		ZIndex = header.ZIndex,
+		Parent = header,
+	}
+	Typography.Apply(self._title, "TitleLarge")
+	if props.Close ~= false then
+		table.insert(self._headerButtons, iconButton("Close", "close", 3, function()
+			self:Hide()
+		end))
+	end
+
+	-- Actions row at the bottom (first action filled, the rest outlined).
+	local actionsHeight = 0
+	if props.Actions and #props.Actions > 0 then
+		actionsHeight = 72
+		local actions = Create("Frame") {
+			Name = "Actions",
+			BackgroundTransparency = 1,
+			AnchorPoint = Vector2.new(0, 1),
+			Position = UDim2.fromScale(0, 1),
+			Size = UDim2.new(1, 0, 0, actionsHeight),
+			ZIndex = body.ZIndex,
+			Parent = body,
+		}
+		self._actionsDivider = Create("Frame") {
+			Name = "Divider",
+			BorderSizePixel = 0,
+			Size = UDim2.new(1, 0, 0, 1),
+			ZIndex = body.ZIndex,
+			Parent = actions,
+		}
+		local row = Create("Frame") {
+			Name = "Row",
+			BackgroundTransparency = 1,
+			Size = UDim2.fromScale(1, 1),
+			Parent = actions,
+		}
+		Create("UIPadding") { PaddingLeft = UDim.new(0, 24), PaddingRight = UDim.new(0, 24), Parent = row }
+		Create("UIListLayout") {
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			FillDirection = Enum.FillDirection.Horizontal,
+			VerticalAlignment = Enum.VerticalAlignment.Center,
+			Padding = UDim.new(0, 8),
+			Parent = row,
+		}
+		for i, action in props.Actions do
+			local btn = Button.new({
+				Text = action.Text,
+				Variant = action.Variant or (if i == 1 then "Filled" else "Outlined"),
+				Theme = self._theme,
+				LayoutOrder = i,
+				Parent = row,
+			})
+			btn.Activated:Connect(function()
+				if action.Callback then
+					task.spawn(action.Callback)
+				end
+				if action.Dismiss ~= false and self._modal then
+					self:Hide()
+				end
+			end)
+			table.insert(self._buttons, btn)
+		end
+	end
+
+	local content = Create("ScrollingFrame") {
+		Name = "Content",
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(0, HEADER),
+		Size = UDim2.new(1, 0, 1, -(HEADER + actionsHeight)),
+		CanvasSize = UDim2.new(0, 0, 0, 0),
+		CanvasPosition = Vector2.new(0, 0),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+		ScrollBarThickness = 3,
+		ZIndex = body.ZIndex,
+		Parent = body,
+	}
+	Create("UIPadding") { PaddingLeft = UDim.new(0, 24), PaddingRight = UDim.new(0, 24), Parent = content }
+	Create("UIListLayout") {
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		FillDirection = Enum.FillDirection.Vertical,
+		Padding = UDim.new(0, 8),
+		Parent = content,
+	}
+	self.Content = content
+
+	self:_applyTheme()
+	self._maid:GiveTask(self._theme.Changed:Connect(function()
+		self:_applyTheme()
+	end))
+	if props.Parent then
+		root.Parent = props.Parent
+	end
+	return self
+end
+
+function SideSheet:_applyTheme()
+	local c = self._theme.Colors
+	self._sheet.BackgroundColor3 = if self._modal then c.SurfaceContainerLow else c.Surface
+	self._title.TextColor3 = c.OnSurfaceVariant
+	self.Content.ScrollBarImageColor3 = c.OnSurfaceVariant
+	for _, entry in self._headerButtons do
+		Common.SetIconColor(entry.Icon, c.OnSurfaceVariant)
+		entry.Layer:SetColor(c.OnSurfaceVariant)
+	end
+	if self._divider then
+		self._divider.BackgroundColor3 = c.OutlineVariant
+	end
+	if self._actionsDivider then
+		self._actionsDivider.BackgroundColor3 = c.OutlineVariant
+	end
+	if self._scrim then
+		self._scrim.BackgroundColor3 = c.Scrim
+	end
+end
+
+function SideSheet:Show()
+	if self.IsOpen and self.Instance.Visible then
+		return
+	end
+	self.IsOpen = true
+	self.Instance.Visible = true
+	if not self._modal then
+		return
+	end
+	local sheet = self._sheet
+	sheet.AnchorPoint = Vector2.new(0, 0)
+	TweenService:Create(sheet, Motion.Emphasized(Motion.Duration.Medium3), { AnchorPoint = Vector2.new(1, 0) }):Play()
+	TweenService:Create(self._scrim, Motion.Standard(Motion.Duration.Medium1), { BackgroundTransparency = 1 - SCRIM_OPACITY }):Play()
+	Elevation.Apply(sheet, 1, self._theme.Colors.Shadow, UDim.new(0, CORNER))
+end
+
+function SideSheet:Hide()
+	if not self.IsOpen then
+		return
+	end
+	self.IsOpen = false
+	if not self._modal then
+		self.Instance.Visible = false
+		self.Dismissed:Fire()
+		return
+	end
+	local sheet = self._sheet
+	Elevation.Remove(sheet)
+	local tween = TweenService:Create(sheet, Motion.Standard(Motion.Duration.Medium1), { AnchorPoint = Vector2.new(0, 0) })
+	tween.Completed:Once(function()
+		if not self.IsOpen then
+			self.Instance.Visible = false
+		end
+	end)
+	tween:Play()
+	TweenService:Create(self._scrim, Motion.Standard(Motion.Duration.Short4), { BackgroundTransparency = 1 }):Play()
+	self.Dismissed:Fire()
+end
+
+function SideSheet:SetTitle(text: string)
+	self._title.Text = text
+end
+
+function SideSheet:SetTheme(theme)
+	self._theme = theme
+	self:_applyTheme()
+	for _, btn in self._buttons do
+		btn:SetTheme(theme)
+	end
+end
+
+function SideSheet:Destroy()
+	Elevation.Remove(self._sheet)
+	for _, btn in self._buttons do
+		btn:Destroy()
+	end
+	self._maid:Destroy()
+	self.Dismissed:DisconnectAll()
+	self.BackRequested:DisconnectAll()
+end
+
+return SideSheet
+end
+
+-- Components/SidedButton.lua
+loaders[newNode("SidedButton", N_Components)] = function(script, require)
+-- A button whose two ends can be rounded differently (Shape.Sided), for
+-- connected button groups and split buttons. Colors and sizes follow
+-- Button (Button.Sizes / Button.ColorsFor). Internal building block.
+local Root = script.Parent.Parent
+local Create = require(Root.Util.Create)
+local Maid = require(Root.Util.Maid)
+local Signal = require(Root.Util.Signal)
+local Typography = require(Root.Core.Typography)
+local Shape = require(Root.Core.Shape)
+local Motion = require(Root.Core.Motion)
+local StateLayer = require(Root.Core.StateLayer)
+local Elevation = require(Root.Core.Elevation)
+local Common = require(script.Parent.Common)
+local Button = require(script.Parent.Button)
+
+local SidedButton = {}
+SidedButton.__index = SidedButton
+
+function SidedButton.new(props)
+	local self = setmetatable({}, SidedButton)
+	self._maid = Maid.new()
+	self._theme = props.Theme
+	self._variant = props.Variant or "Filled"
+	self._toggle = props.Toggle == true
+	self._selected = props.Selected == true
+	self._disabled = props.Disabled == true
+	self.Activated = Signal.new()
+	local spec = Button.Sizes[props.Size or "Small"]
+	self._spec = spec
+
+	local button = Create("TextButton") {
+		Name = props.Name or "MD3SidedButton",
+		AutoButtonColor = false,
+		Text = "",
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Size = props.Width or UDim2.new(0, 0, 0, spec.height),
+		AutomaticSize = if props.Width then Enum.AutomaticSize.None else Enum.AutomaticSize.X,
+		LayoutOrder = props.LayoutOrder or 0,
+	}
+	self.Instance = button
+	self._sided = Shape.Sided(button, props.StartRadius or Shape.Full, props.EndRadius or Shape.Full)
+	local body = self._sided.Body
+	self._body = body
+
+	local content = Create("Frame") {
+		Name = "Content",
+		BackgroundTransparency = 1,
+		Size = if props.Width then UDim2.fromScale(1, 1) else UDim2.new(0, 0, 1, 0),
+		AutomaticSize = if props.Width then Enum.AutomaticSize.None else Enum.AutomaticSize.X,
+		ZIndex = button.ZIndex + 4,
+		Parent = button,
+	}
+	Create("UIPadding") {
+		PaddingLeft = UDim.new(0, props.LeadingPadding or spec.padding),
+		PaddingRight = UDim.new(0, props.TrailingPadding or spec.padding),
+		Parent = content,
+	}
+	Create("UIListLayout") {
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		FillDirection = Enum.FillDirection.Horizontal,
+		HorizontalAlignment = Enum.HorizontalAlignment.Center,
+		VerticalAlignment = Enum.VerticalAlignment.Center,
+		Padding = UDim.new(0, spec.gap),
+		Parent = content,
+	}
+	if props.Icon then
+		self._icon = Common.Icon(props.Icon, props.IconSize or spec.icon, content, { LayoutOrder = 1, ZIndex = content.ZIndex })
+	end
+	if props.Text and props.Text ~= "" then
+		self._label = Create("TextLabel") {
+			Name = "Label",
+			BackgroundTransparency = 1,
+			AutomaticSize = Enum.AutomaticSize.X,
+			Size = UDim2.new(0, 0, 1, 0),
+			Text = props.Text,
+			LayoutOrder = 2,
+			ZIndex = content.ZIndex,
+			Parent = content,
+		}
+		Typography.Apply(self._label, spec.type)
+	end
+	self._content = content
+
+	self._layer = StateLayer.new(body, Color3.new(1, 1, 1))
+	self._maid:GiveTask(self._layer)
+	Common.BindPress(self._maid, button, self._layer, {
+		Surface = body,
+		Disabled = function()
+			return self._disabled
+		end,
+	})
+	self._maid:GiveTask(button.Activated:Connect(function()
+		if not self._disabled then
+			self.Activated:Fire()
+		end
+	end))
+
+	self:_applyTheme(true)
+	if props.Parent then
+		button.Parent = props.Parent
+	end
+	return self
+end
+
+function SidedButton:_applyTheme(instant: boolean?)
+	local colors = Button.ColorsFor(self._theme, self._variant, self._toggle, self._selected)
+	local fade = if self._disabled then 0.62 else 0
+	Common.Set(self._body, {
+		BackgroundColor3 = colors.container,
+		BackgroundTransparency = if self._disabled then 0.88 else (colors.containerTransparency or 0),
+	}, instant)
+	if self._label then
+		self._label.TextColor3 = colors.label
+		self._label.TextTransparency = fade
+	end
+	Common.SetIconColor(self._icon, colors.label, fade)
+	self._layer:SetColor(colors.label)
+	if colors.elevation and colors.elevation > 0 and not self._disabled and self.Instance.Parent then
+		Elevation.Apply(self.Instance, colors.elevation, self._theme.Colors.Shadow, Shape.Full)
+	else
+		Elevation.Remove(self.Instance)
+	end
+end
+
+function SidedButton:SetRadii(startRadius: UDim, endRadius: UDim, instant: boolean?)
+	self._sided:SetRadii(startRadius, endRadius, if instant then nil else Motion.Standard(Motion.Duration.Short3))
+end
+
+function SidedButton:SetSelected(selected: boolean)
+	self._selected = selected
+	self:_applyTheme()
+end
+
+function SidedButton:SetDisabled(disabled: boolean)
+	self._disabled = disabled
+	self:_applyTheme()
+end
+
+function SidedButton:SetIconRotation(rotation: number)
+	if self._icon then
+		Common.Set(self._icon, { Rotation = rotation }, false, Motion.Standard(Motion.Duration.Short4))
+	end
+end
+
+function SidedButton:SetTheme(theme)
+	self._theme = theme
+	self:_applyTheme()
+end
+
+function SidedButton:Destroy()
+	Elevation.Remove(self.Instance)
+	self._maid:Destroy()
+	self.Activated:DisconnectAll()
+	self.Instance:Destroy()
+end
+
+return SidedButton
+end
+
 -- Components/Slider.lua
 loaders[newNode("Slider", N_Components)] = function(script, require)
 --[[
@@ -2653,6 +7802,162 @@ end
 return Snackbar
 end
 
+-- Components/SplitButton.lua
+loaders[newNode("SplitButton", N_Components)] = function(script, require)
+--[[
+	Material 3 Expressive Split button: a main action and, 2 px away, a
+	chevron button that opens a menu of related actions. While the menu is
+	open the chevron button rounds into a circle and its arrow flips.
+
+	local split = MD3.SplitButton.new({
+		Text = "Save",
+		Variant = "Filled",          -- Filled | Tonal | Outlined | Elevated
+		Size = "Small",              -- XSmall | Small | Medium | Large | XLarge
+		Items = { { Text = "Save as..." }, { Text = "Save a copy" } },   -- Menu items
+		Parent = frame,
+	})
+	split.Activated:Connect(function() end)                    -- the main action
+	split.MenuSelected:Connect(function(item, index) end)
+]]
+local Root = script.Parent.Parent
+local Create = require(Root.Util.Create)
+local Maid = require(Root.Util.Maid)
+local Signal = require(Root.Util.Signal)
+local Theme = require(Root.Core.Theme)
+local Shape = require(Root.Core.Shape)
+local SidedButton = require(script.Parent.SidedButton)
+local Menu = require(script.Parent.Menu)
+
+local SplitButton = {}
+SplitButton.__index = SplitButton
+
+-- md.comp.split-button.<size>.*
+local SIZES = {
+	XSmall = { inner = 4, leading = 12, trailing = 10, chevron = 22, chevronPadding = 13 },
+	Small = { inner = 4, leading = 16, trailing = 12, chevron = 22, chevronPadding = 13 },
+	Medium = { inner = 4, leading = 24, trailing = 24, chevron = 26, chevronPadding = 15 },
+	Large = { inner = 8, leading = 48, trailing = 48, chevron = 38, chevronPadding = 29 },
+	XLarge = { inner = 12, leading = 64, trailing = 64, chevron = 50, chevronPadding = 43 },
+}
+local ROUND = UDim.new(0.5, 0)
+
+function SplitButton.new(props)
+	props = props or {}
+	local self = setmetatable({}, SplitButton)
+	self._maid = Maid.new()
+	self._theme = props.Theme or Theme.Default()
+	local sizeName = props.Size or "Small"
+	local spec = SIZES[sizeName] or error(`Unknown SplitButton size "{sizeName}"`)
+	self._spec = spec
+	self.Activated = Signal.new()
+	self.MenuSelected = Signal.new()
+
+	local root = Create("Frame") {
+		Name = props.Name or "MD3SplitButton",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromOffset(0, 0),
+		AutomaticSize = Enum.AutomaticSize.XY,
+		LayoutOrder = props.LayoutOrder or 0,
+	}
+	Create("UIListLayout") {
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		FillDirection = Enum.FillDirection.Horizontal,
+		Padding = UDim.new(0, 2),
+		Parent = root,
+	}
+	self.Instance = root
+
+	local inner = UDim.new(0, spec.inner)
+	local variant = props.Variant or "Filled"
+	self._leading = SidedButton.new({
+		Name = "Leading",
+		Theme = self._theme,
+		Variant = variant,
+		Size = sizeName,
+		Text = props.Text,
+		Icon = props.Icon,
+		StartRadius = Shape.Full,
+		EndRadius = inner,
+		LeadingPadding = spec.leading,
+		TrailingPadding = spec.trailing,
+		LayoutOrder = 1,
+		Parent = root,
+	})
+	self._trailing = SidedButton.new({
+		Name = "Trailing",
+		Theme = self._theme,
+		Variant = variant,
+		Size = sizeName,
+		Icon = props.MenuIcon or "keyboard_arrow_down",
+		IconSize = spec.chevron,
+		StartRadius = inner,
+		EndRadius = Shape.Full,
+		LeadingPadding = spec.chevronPadding,
+		TrailingPadding = spec.chevronPadding,
+		LayoutOrder = 2,
+		Parent = root,
+	})
+
+	self.Menu = Menu.new({ Items = props.Items or {}, Theme = self._theme, Variant = props.MenuVariant, Width = props.MenuWidth })
+	self._maid:GiveTask(self._leading.Activated:Connect(function()
+		self.Activated:Fire()
+	end))
+	self._maid:GiveTask(self._trailing.Activated:Connect(function()
+		if self.Menu.IsOpen then
+			self.Menu:Close()
+		else
+			self.Menu:Open(root)
+			self:_setOpen(true)
+		end
+	end))
+	self._maid:GiveTask(self.Menu.Selected:Connect(function(item, index)
+		self.MenuSelected:Fire(item, index)
+	end))
+	self._maid:GiveTask(self.Menu.Closed:Connect(function()
+		self:_setOpen(false)
+	end))
+
+	if props.Parent then
+		root.Parent = props.Parent
+	end
+	return self
+end
+
+-- Open: the chevron button rounds off fully and its arrow points up.
+function SplitButton:_setOpen(open: boolean)
+	self._trailing:SetRadii(if open then ROUND else UDim.new(0, self._spec.inner), Shape.Full)
+	self._trailing:SetIconRotation(if open then 180 else 0)
+end
+
+function SplitButton:SetItems(items)
+	self.Menu:SetItems(items)
+end
+
+function SplitButton:SetDisabled(disabled: boolean)
+	self._leading:SetDisabled(disabled)
+	self._trailing:SetDisabled(disabled)
+end
+
+function SplitButton:SetTheme(theme)
+	self._theme = theme
+	self._leading:SetTheme(theme)
+	self._trailing:SetTheme(theme)
+	self.Menu:SetTheme(theme)
+end
+
+function SplitButton:Destroy()
+	self.Menu:Destroy()
+	self._leading:Destroy()
+	self._trailing:Destroy()
+	self._maid:Destroy()
+	self.Activated:DisconnectAll()
+	self.MenuSelected:DisconnectAll()
+	self.Instance:Destroy()
+end
+
+return SplitButton
+end
+
 -- Components/Switch.lua
 loaders[newNode("Switch", N_Components)] = function(script, require)
 --[[
@@ -2852,6 +8157,331 @@ function Switch:Destroy()
 end
 
 return Switch
+end
+
+-- Components/Tabs.lua
+loaders[newNode("Tabs", N_Components)] = function(script, require)
+--[[
+	Material 3 Tabs. "Primary" tabs sit under a top app bar (the indicator
+	hugs the label, rounded on top); "Secondary" tabs split content within a
+	page (full-width 2 px indicator). The indicator slides between tabs.
+
+	local tabs = MD3.Tabs.new({
+		Tabs = { { Text = "Video", Icon = "videocam" }, { Text = "Photos" }, { Text = "Audio", Badge = 3 } },
+		Variant = "Primary",       -- or "Secondary"
+		Scrollable = false,        -- true: tabs keep their width and scroll
+		Selected = 1,
+		Parent = frame,
+	})
+	tabs.Changed:Connect(function(index) end)
+]]
+local TweenService = game:GetService("TweenService")
+
+local Root = script.Parent.Parent
+local Create = require(Root.Util.Create)
+local Maid = require(Root.Util.Maid)
+local Signal = require(Root.Util.Signal)
+local Theme = require(Root.Core.Theme)
+local Typography = require(Root.Core.Typography)
+local Shape = require(Root.Core.Shape)
+local Motion = require(Root.Core.Motion)
+local StateLayer = require(Root.Core.StateLayer)
+local Common = require(script.Parent.Common)
+local Badge = require(script.Parent.Badge)
+
+local Tabs = {}
+Tabs.__index = Tabs
+
+local HEIGHT = 48
+local HEIGHT_WITH_ICON = 64 -- primary tabs with icon and label
+
+function Tabs.new(props)
+	props = props or {}
+	local self = setmetatable({}, Tabs)
+	self._maid = Maid.new()
+	self._theme = props.Theme or Theme.Default()
+	self._primary = props.Variant ~= "Secondary"
+	self._scrollable = props.Scrollable == true
+	self._selected = props.Selected or 1
+	self._entries = {}
+	self.Changed = Signal.new()
+
+	local specs = props.Tabs or {}
+	local stacked = false
+	for _, spec in specs do
+		if self._primary and spec.Icon and spec.Text then
+			stacked = true
+		end
+	end
+	local height = if stacked then HEIGHT_WITH_ICON else HEIGHT
+
+	local root = Create("Frame") {
+		Name = props.Name or "MD3Tabs",
+		BorderSizePixel = 0,
+		ClipsDescendants = true,
+		Size = props.Size or UDim2.new(1, 0, 0, height),
+		LayoutOrder = props.LayoutOrder or 0,
+	}
+	self.Instance = root
+
+	local divider = Create("Frame") {
+		Name = "Divider",
+		BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.fromScale(0, 1),
+		Size = UDim2.new(1, 0, 0, 1),
+		ZIndex = root.ZIndex + 1,
+		Parent = root,
+	}
+	self._divider = divider
+
+	-- The strip holds the tabs side by side; the indicator lives in a
+	-- Folder inside it so the strip's UIListLayout leaves it alone.
+	local strip
+	if self._scrollable then
+		local scroller = Create("ScrollingFrame") {
+			Name = "Scroller",
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			Size = UDim2.fromScale(1, 1),
+			CanvasSize = UDim2.new(0, 0, 0, 0),
+			CanvasPosition = Vector2.new(0, 0),
+			AutomaticCanvasSize = Enum.AutomaticSize.X,
+			ScrollingDirection = Enum.ScrollingDirection.X,
+			ScrollBarThickness = 0,
+			Parent = root,
+		}
+		strip = Create("Frame") {
+			Name = "Strip",
+			BackgroundTransparency = 1,
+			Size = UDim2.fromScale(0, 1),
+			AutomaticSize = Enum.AutomaticSize.X,
+			Parent = scroller,
+		}
+		Create("UIPadding") { PaddingLeft = UDim.new(0, 52), PaddingRight = UDim.new(0, 52), Parent = strip }
+	else
+		strip = Create("Frame") {
+			Name = "Strip",
+			BackgroundTransparency = 1,
+			Size = UDim2.fromScale(1, 1),
+			Parent = root,
+		}
+	end
+	Create("UIListLayout") {
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		FillDirection = Enum.FillDirection.Horizontal,
+		Parent = strip,
+	}
+	self._strip = strip
+
+	-- Primary: 3 px tall with rounded top corners, made by drawing a 6 px
+	-- pill whose lower half the root clips off.
+	local indicator = Create("Frame") {
+		Name = "Indicator",
+		BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new(0, 0, 1, if self._primary then 3 else 0),
+		Size = UDim2.new(0, 0, 0, if self._primary then 6 else 2),
+		ZIndex = root.ZIndex + 2,
+		Parent = Create("Folder") { Name = "Overlay", Parent = strip },
+	}
+	if self._primary then
+		Shape.Corner(UDim.new(0, 3), indicator)
+	end
+	self._indicator = indicator
+
+	for index, spec in specs do
+		self:_buildTab(index, spec, #specs, stacked)
+	end
+
+	self:_render(true)
+	self._maid:GiveTask(self._theme.Changed:Connect(function()
+		self:_render(false)
+	end))
+	-- Tabs move when the bar resizes (or the scroller's content grows).
+	self._maid:GiveTask(strip:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		self:_placeIndicator(true)
+	end))
+
+	if props.Parent then
+		root.Parent = props.Parent
+	end
+	return self
+end
+
+function Tabs:_buildTab(index: number, spec, count: number, stacked: boolean)
+	local strip = self._strip
+	local tab = Create("TextButton") {
+		Name = spec.Text or ("Tab" .. index),
+		AutoButtonColor = false,
+		Text = "",
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Size = if self._scrollable then UDim2.fromScale(0, 1) else UDim2.new(1 / math.max(count, 1), 0, 1, 0),
+		AutomaticSize = if self._scrollable then Enum.AutomaticSize.X else Enum.AutomaticSize.None,
+		LayoutOrder = index,
+		Parent = strip,
+	}
+	if self._scrollable then
+		Create("UIPadding") { PaddingLeft = UDim.new(0, 16), PaddingRight = UDim.new(0, 16), Parent = tab }
+	end
+
+	-- Content: icon and label, stacked (primary with both) or side by side.
+	local content = Create("Frame") {
+		Name = "Content",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(0, 0),
+		AutomaticSize = Enum.AutomaticSize.XY,
+		ZIndex = tab.ZIndex + 3,
+		Parent = tab,
+	}
+	Create("UIListLayout") {
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		FillDirection = if stacked then Enum.FillDirection.Vertical else Enum.FillDirection.Horizontal,
+		HorizontalAlignment = Enum.HorizontalAlignment.Center,
+		VerticalAlignment = Enum.VerticalAlignment.Center,
+		Padding = UDim.new(0, if stacked then 2 else 8),
+		Parent = content,
+	}
+
+	local entry = { Tab = tab, Content = content }
+	if spec.Icon then
+		entry.Icon = Common.Icon(spec.Icon, 24, content, { LayoutOrder = 1, ZIndex = content.ZIndex })
+		if spec.Badge ~= nil then
+			entry.Badge = Badge.new({ Parent = entry.Icon, Value = if spec.Badge == true then nil else spec.Badge, Theme = self._theme })
+		end
+	end
+	if spec.Text then
+		entry.Label = Create("TextLabel") {
+			Name = "Label",
+			BackgroundTransparency = 1,
+			AutomaticSize = Enum.AutomaticSize.X,
+			Size = UDim2.fromOffset(0, 20),
+			Text = spec.Text,
+			LayoutOrder = 2,
+			ZIndex = content.ZIndex,
+			Parent = content,
+		}
+		Typography.Apply(entry.Label, "TitleSmall")
+		if spec.Badge ~= nil and not spec.Icon then
+			entry.Badge = Badge.new({ Parent = content, Value = if spec.Badge == true then nil else spec.Badge, Theme = self._theme })
+			entry.Badge.Instance.LayoutOrder = 3
+		end
+	end
+
+	entry.Layer = StateLayer.new(tab, Color3.new(1, 1, 1))
+	self._maid:GiveTask(entry.Layer)
+	Common.BindPress(self._maid, tab, entry.Layer)
+	self._maid:GiveTask(tab.Activated:Connect(function()
+		self:SetSelected(index)
+	end))
+	table.insert(self._entries, entry)
+end
+
+-- Moves the indicator under the selected tab. Positions are fractions of
+-- the strip (UIScale-proof): primary spans the tab's content (at least
+-- 24 px), secondary the whole tab.
+function Tabs:_placeIndicator(instant: boolean)
+	local entry = self._entries[self._selected]
+	local strip, indicator = self._strip, self._indicator
+	if not entry then
+		indicator.Visible = false
+		return
+	end
+	indicator.Visible = true
+	local stripPos, stripSize = strip.AbsolutePosition, strip.AbsoluteSize
+	if stripSize.X <= 0 then
+		return
+	end
+	local target = if self._primary then entry.Content else entry.Tab
+	local x, width = target.AbsolutePosition.X - stripPos.X, target.AbsoluteSize.X
+	if self._primary and width < 24 then
+		x -= (24 - width) / 2
+		width = 24
+	end
+	local goal = {
+		Position = UDim2.new(x / stripSize.X, 0, 1, if self._primary then 3 else 0),
+		Size = UDim2.new(width / stripSize.X, 0, 0, if self._primary then 6 else 2),
+	}
+	if instant then
+		indicator.Position = goal.Position
+		indicator.Size = goal.Size
+	else
+		Motion.Animate(indicator, goal, Motion.Spring.FastSpatial)
+	end
+end
+
+function Tabs:_render(instant: boolean)
+	local c = self._theme.Colors
+	self.Instance.BackgroundColor3 = c.Surface
+	self._divider.BackgroundColor3 = c.SurfaceVariant
+	self._indicator.BackgroundColor3 = c.Primary
+	for index, entry in self._entries do
+		local active = index == self._selected
+		local color
+		if self._primary then
+			color = if active then c.Primary else c.OnSurfaceVariant
+		else
+			color = if active then c.OnSurface else c.OnSurfaceVariant
+		end
+		if entry.Label then
+			Common.Set(entry.Label, { TextColor3 = color }, instant)
+		end
+		Common.SetIconColor(entry.Icon, color)
+		entry.Layer:SetColor(color)
+	end
+	self:_placeIndicator(instant)
+end
+
+function Tabs:SetSelected(index: number)
+	if index == self._selected or not self._entries[index] then
+		return
+	end
+	self._selected = index
+	self:_render(false)
+	self.Changed:Fire(index)
+end
+
+function Tabs:GetSelected(): number
+	return self._selected
+end
+
+-- Sets a tab's badge: a number / text, true for a dot, nil to remove it.
+function Tabs:SetBadge(index: number, value)
+	local entry = self._entries[index]
+	if not entry then
+		return
+	end
+	if value == nil then
+		if entry.Badge then
+			entry.Badge:Destroy()
+			entry.Badge = nil
+		end
+		return
+	end
+	if not entry.Badge then
+		entry.Badge = Badge.new({ Parent = entry.Icon or entry.Content, Theme = self._theme })
+		if not entry.Icon then
+			entry.Badge.Instance.LayoutOrder = 3
+		end
+	end
+	entry.Badge:SetValue(if value == true then nil else value)
+end
+
+function Tabs:SetTheme(theme)
+	self._theme = theme
+	self:_render(false)
+end
+
+function Tabs:Destroy()
+	self._maid:Destroy()
+	self.Changed:DisconnectAll()
+	self.Instance:Destroy()
+end
+
+return Tabs
 end
 
 -- Components/TextField.lua
@@ -3103,6 +8733,1316 @@ end
 return TextField
 end
 
+-- Components/TimePicker.lua
+loaders[newNode("TimePicker", N_Components)] = function(script, require)
+--[[
+	Material 3 Time picker: a dialog with hour / minute boxes, an AM / PM
+	selector (12-hour) and a clock dial to drag on, or text fields instead
+	of the dial ("Input" mode; the keyboard button switches).
+
+	local picker = MD3.TimePicker.new({
+		Hour = 9, Minute = 30,       -- 0-23
+		Is24Hour = false,
+		Mode = "Dial",               -- or "Input"
+		Parent = screenGui,
+	})
+	picker.Confirmed:Connect(function(hour, minute) end)   -- hour 0-23
+	picker:Show()
+]]
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+
+local Root = script.Parent.Parent
+local Create = require(Root.Util.Create)
+local Maid = require(Root.Util.Maid)
+local Signal = require(Root.Util.Signal)
+local Theme = require(Root.Core.Theme)
+local Typography = require(Root.Core.Typography)
+local Shape = require(Root.Core.Shape)
+local Motion = require(Root.Core.Motion)
+local Elevation = require(Root.Core.Elevation)
+local StateLayer = require(Root.Core.StateLayer)
+local Common = require(script.Parent.Common)
+local Button = require(script.Parent.Button)
+
+local TimePicker = {}
+TimePicker.__index = TimePicker
+
+local DIAL = 256 -- md.comp.time-picker.clock-dial.container.size
+local HANDLE = 48 -- selector handle
+local OUTER = 100 -- radius of the outer ring of numbers
+local INNER = 64 -- radius of the inner ring (24-hour 00 / 13-23)
+local BOX = Vector2.new(96, 80) -- time-selector container
+local PERIOD = Vector2.new(52, 80)
+
+local function pad(n: number): string
+	return string.format("%02d", n)
+end
+
+function TimePicker.new(props)
+	props = props or {}
+	local self = setmetatable({}, TimePicker)
+	self._maid = Maid.new()
+	self._theme = props.Theme or Theme.Default()
+	self._is24 = props.Is24Hour == true
+	self._hour = math.clamp(props.Hour or 0, 0, 23)
+	self._minute = math.clamp(props.Minute or 0, 0, 59)
+	self._mode = props.Mode or "Dial"
+	self._selecting = "Hour" -- which box the dial edits
+	self._buttons = {}
+	self.IsOpen = false
+	self.Confirmed = Signal.new()
+	self.Dismissed = Signal.new()
+
+	local root = Create("Frame") {
+		Name = props.Name or "MD3TimePicker",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		Visible = false,
+		ZIndex = props.ZIndex or 900,
+	}
+	self.Instance = root
+	self._maid:GiveTask(root)
+	self._scrim = Common.Scrim(root, root.ZIndex, function()
+		self:Hide()
+	end, self._maid)
+
+	local card = Create("TextButton") {
+		Name = "Card",
+		AutoButtonColor = false,
+		Text = "",
+		BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(328, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		ZIndex = root.ZIndex + 1,
+		Parent = root,
+	}
+	Shape.Corner(Shape.ExtraLarge, card)
+	Create("UIPadding") {
+		PaddingTop = UDim.new(0, 24),
+		PaddingBottom = UDim.new(0, 12),
+		PaddingLeft = UDim.new(0, 24),
+		PaddingRight = UDim.new(0, 24),
+		Parent = card,
+	}
+	Create("UIListLayout") {
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		HorizontalAlignment = Enum.HorizontalAlignment.Center,
+		Padding = UDim.new(0, 20),
+		Parent = card,
+	}
+	self._card = card
+	local z = card.ZIndex
+
+	self._headline = Create("TextLabel") {
+		Name = "Headline",
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, 16),
+		Text = props.Title or (if self._mode == "Input" then "Enter time" else "Select time"),
+		TextXAlignment = Enum.TextXAlignment.Left,
+		LayoutOrder = 1,
+		ZIndex = z,
+		Parent = card,
+	}
+	Typography.Apply(self._headline, "LabelMedium")
+
+	-- Time row: [hour] : [minute] [AM/PM]
+	local row = Create("Frame") {
+		Name = "Time",
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, BOX.Y),
+		LayoutOrder = 2,
+		ZIndex = z,
+		Parent = card,
+	}
+	Create("UIListLayout") {
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		FillDirection = Enum.FillDirection.Horizontal,
+		HorizontalAlignment = Enum.HorizontalAlignment.Center,
+		VerticalAlignment = Enum.VerticalAlignment.Top,
+		Padding = UDim.new(0, 0),
+		Parent = row,
+	}
+	local function timeBox(name, order)
+		local box = Create("TextButton") {
+			Name = name,
+			AutoButtonColor = false,
+			BorderSizePixel = 0,
+			Size = UDim2.fromOffset(BOX.X, BOX.Y),
+			Text = "",
+			LayoutOrder = order,
+			ZIndex = z,
+			Parent = row,
+		}
+		Shape.Corner(Shape.Small, box)
+		Typography.Apply(box, "DisplayLarge")
+		-- Input mode edits the number in a TextBox over the button.
+		local input = Create("TextBox") {
+			Name = "Input",
+			BackgroundTransparency = 1,
+			Size = UDim2.fromScale(1, 1),
+			ClearTextOnFocus = true,
+			Text = "",
+			Visible = false,
+			ZIndex = z + 1,
+			Parent = box,
+		}
+		Typography.Apply(input, "DisplayMedium")
+		local layer = StateLayer.new(box, Color3.new(1, 1, 1), Shape.Small)
+		self._maid:GiveTask(layer)
+		Common.BindPress(self._maid, box, layer)
+		return { Box = box, Input = input, Layer = layer }
+	end
+	self._hourBox = timeBox("Hour", 1)
+	self._separator = Create("TextLabel") {
+		Name = "Separator",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromOffset(24, BOX.Y),
+		Text = ":",
+		LayoutOrder = 2,
+		ZIndex = z,
+		Parent = row,
+	}
+	Typography.Apply(self._separator, "DisplayLarge")
+	self._minuteBox = timeBox("Minute", 3)
+	self._maid:GiveTask(self._hourBox.Box.Activated:Connect(function()
+		self:_select("Hour")
+	end))
+	self._maid:GiveTask(self._minuteBox.Box.Activated:Connect(function()
+		self:_select("Minute")
+	end))
+	for _, entry in { { self._hourBox, "Hour" }, { self._minuteBox, "Minute" } } do
+		local box, which = entry[1], entry[2]
+		self._maid:GiveTask(box.Input.Focused:Connect(function()
+			if self._selecting ~= which then
+				self._selecting = which
+				self:_render()
+			end
+		end))
+		self._maid:GiveTask(box.Input.FocusLost:Connect(function()
+			self:_commitInput(which, box.Input.Text)
+		end))
+	end
+
+	-- AM / PM (12-hour only): a vertical pair, outlined.
+	if not self._is24 then
+		Create("Frame") { Name = "Gap", BackgroundTransparency = 1, Size = UDim2.fromOffset(12, 1), LayoutOrder = 4, Parent = row }
+		local period = Create("Frame") {
+			Name = "Period",
+			BorderSizePixel = 0,
+			BackgroundTransparency = 1,
+			Size = UDim2.fromOffset(PERIOD.X, PERIOD.Y),
+			ClipsDescendants = true,
+			LayoutOrder = 5,
+			ZIndex = z,
+			Parent = row,
+		}
+		Shape.Corner(Shape.Small, period)
+		self._periodStroke = Create("UIStroke") { ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Thickness = 1, Parent = period }
+		self._periodDivider = Create("Frame") {
+			Name = "Divider",
+			BorderSizePixel = 0,
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.fromScale(0, 0.5),
+			Size = UDim2.new(1, 0, 0, 1),
+			ZIndex = z + 2,
+			Parent = period,
+		}
+		local function half(text, top)
+			local btn = Create("TextButton") {
+				Name = text,
+				AutoButtonColor = false,
+				BorderSizePixel = 0,
+				Position = UDim2.fromScale(0, if top then 0 else 0.5),
+				Size = UDim2.fromScale(1, 0.5),
+				Text = text,
+				ZIndex = z + 1,
+				Parent = period,
+			}
+			Typography.Apply(btn, "TitleMedium")
+			self._maid:GiveTask(btn.Activated:Connect(function()
+				local pm = not top
+				if pm ~= (self._hour >= 12) then
+					self._hour = (self._hour + 12) % 24
+					self:_render()
+				end
+			end))
+			return btn
+		end
+		self._am = half("AM", true)
+		self._pm = half("PM", false)
+	end
+
+	-- Dial
+	local dial = Create("Frame") {
+		Name = "Dial",
+		BorderSizePixel = 0,
+		Size = UDim2.fromOffset(DIAL, DIAL),
+		LayoutOrder = 3,
+		ZIndex = z,
+		Parent = card,
+	}
+	Shape.Corner(Shape.Full, dial)
+	self._dial = dial
+	self._track = Create("Frame") {
+		Name = "Track",
+		BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Size = UDim2.fromOffset(2, OUTER),
+		ZIndex = z + 1,
+		Parent = dial,
+	}
+	self._center = Create("Frame") {
+		Name = "Center",
+		BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(8, 8),
+		ZIndex = z + 1,
+		Parent = dial,
+	}
+	Shape.Corner(Shape.Full, self._center)
+	self._handle = Create("Frame") {
+		Name = "Handle",
+		BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Size = UDim2.fromOffset(HANDLE, HANDLE),
+		ZIndex = z + 1,
+		Parent = dial,
+	}
+	Shape.Corner(Shape.Full, self._handle)
+	self._labels = {}
+	for i = 1, (if self._is24 then 24 else 12) do
+		local label = Create("TextLabel") {
+			Name = "Number" .. i,
+			BackgroundTransparency = 1,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Size = UDim2.fromOffset(HANDLE, HANDLE),
+			ZIndex = z + 2,
+			Parent = dial,
+		}
+		Typography.Apply(label, "BodyLarge")
+		table.insert(self._labels, label)
+	end
+	self:_bindDial()
+
+	-- Footer: mode switch on the left, Cancel / OK on the right.
+	local footer = Create("Frame") {
+		Name = "Footer",
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 12, 0, 48),
+		LayoutOrder = 4,
+		ZIndex = z,
+		Parent = card,
+	}
+	local modeButton = Create("TextButton") {
+		Name = "Mode",
+		AutoButtonColor = false,
+		Text = "",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, -12, 0.5, 0),
+		Size = UDim2.fromOffset(48, 48),
+		ZIndex = z,
+		Parent = footer,
+	}
+	Shape.Corner(Shape.Full, modeButton)
+	self._modeIcon = Common.Icon(if self._mode == "Input" then "schedule" else "keyboard", 24, modeButton, {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		ZIndex = z + 3,
+	})
+	self._modeLayer = StateLayer.new(modeButton, Color3.new(1, 1, 1), Shape.Full)
+	self._maid:GiveTask(self._modeLayer)
+	Common.BindPress(self._maid, modeButton, self._modeLayer)
+	self._maid:GiveTask(modeButton.Activated:Connect(function()
+		self:SetMode(if self._mode == "Input" then "Dial" else "Input")
+	end))
+	local actions = Create("Frame") {
+		Name = "Actions",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.fromScale(1, 0.5),
+		Size = UDim2.fromOffset(0, 40),
+		AutomaticSize = Enum.AutomaticSize.X,
+		ZIndex = z,
+		Parent = footer,
+	}
+	Create("UIListLayout") {
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		FillDirection = Enum.FillDirection.Horizontal,
+		Padding = UDim.new(0, 8),
+		Parent = actions,
+	}
+	local cancel = Button.new({ Text = props.CancelText or "Cancel", Variant = "Text", Theme = self._theme, LayoutOrder = 1, Parent = actions })
+	local ok = Button.new({ Text = props.ConfirmText or "OK", Variant = "Text", Theme = self._theme, LayoutOrder = 2, Parent = actions })
+	self._buttons = { cancel, ok }
+	cancel.Activated:Connect(function()
+		self:Hide()
+	end)
+	ok.Activated:Connect(function()
+		self.Confirmed:Fire(self._hour, self._minute)
+		self:Hide()
+	end)
+
+	self:SetMode(self._mode)
+	self._maid:GiveTask(self._theme.Changed:Connect(function()
+		self:_render()
+	end))
+	if props.Parent then
+		root.Parent = props.Parent
+	end
+	return self
+end
+
+-- Dial geometry: value -> angle (degrees clockwise from 12 o'clock) and ring radius.
+function TimePicker:_dialPoint(): (number, number)
+	if self._selecting == "Minute" then
+		return self._minute * 6, OUTER
+	end
+	local hour = self._hour
+	if self._is24 then
+		-- Outer ring 12, 1-11; inner ring 00, 13-23.
+		local inner = hour == 0 or hour > 12
+		return (hour % 12) * 30, if inner then INNER else OUTER
+	end
+	return (hour % 12) * 30, OUTER
+end
+
+local function polar(angle: number, radius: number): UDim2
+	local r = math.rad(angle)
+	return UDim2.new(0.5, radius * math.sin(r), 0.5, -radius * math.cos(r))
+end
+
+function TimePicker:_bindDial()
+	local dial = self._dial
+	local dragging = false
+	local function apply(position)
+		local size = dial.AbsoluteSize
+		if size.X <= 0 then
+			return
+		end
+		local scale = size.X / DIAL
+		local dx = (position.X - dial.AbsolutePosition.X) / scale - DIAL / 2
+		local dy = (position.Y - dial.AbsolutePosition.Y) / scale - DIAL / 2
+		local angle = math.deg(math.atan2(dx, -dy)) % 360
+		if self._selecting == "Minute" then
+			self._minute = math.round(angle / 6) % 60
+		else
+			local hour12 = math.round(angle / 30) % 12
+			local pm = self._hour >= 12
+			if self._is24 then
+				local inner = math.sqrt(dx * dx + dy * dy) < (INNER + OUTER) / 2
+				if inner then
+					self._hour = if hour12 == 0 then 0 else hour12 + 12
+				else
+					self._hour = if hour12 == 0 then 12 else hour12
+				end
+			else
+				self._hour = hour12 + (if pm then 12 else 0)
+			end
+		end
+		self:_render()
+	end
+	self._maid:GiveTask(dial.InputBegan:Connect(function(input)
+		if Common.IsPress(input) and self._mode == "Dial" then
+			dragging = true
+			apply(input.Position)
+		end
+	end))
+	self._maid:GiveTask(UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			apply(input.Position)
+		end
+	end))
+	self._maid:GiveTask(UserInputService.InputEnded:Connect(function(input)
+		if dragging and Common.IsPress(input) then
+			dragging = false
+			if self._selecting == "Hour" then
+				self:_select("Minute") -- picking an hour moves on to minutes
+			end
+		end
+	end))
+end
+
+function TimePicker:_select(which: string)
+	self._selecting = which
+	if self._mode == "Input" then
+		local entry = if which == "Hour" then self._hourBox else self._minuteBox
+		pcall(function()
+			entry.Input:CaptureFocus()
+		end)
+	end
+	self:_render()
+end
+
+function TimePicker:_commitInput(which: string, text: string)
+	local number = tonumber(text)
+	if number then
+		number = math.floor(number)
+		if which == "Minute" then
+			self._minute = math.clamp(number, 0, 59)
+		elseif self._is24 then
+			self._hour = math.clamp(number, 0, 23)
+		else
+			local pm = self._hour >= 12
+			local hour12 = math.clamp(number, 1, 12) % 12
+			self._hour = hour12 + (if pm then 12 else 0)
+		end
+	end
+	self:_render()
+end
+
+function TimePicker:_displayHour(): string
+	if self._is24 then
+		return pad(self._hour)
+	end
+	local h = self._hour % 12
+	return tostring(if h == 0 then 12 else h)
+end
+
+function TimePicker:_render()
+	local c = self._theme.Colors
+	self._card.BackgroundColor3 = c.SurfaceContainerHigh
+	self._scrim.BackgroundColor3 = c.Scrim
+	self._headline.TextColor3 = c.OnSurfaceVariant
+	self._separator.TextColor3 = c.OnSurface
+
+	local input = self._mode == "Input"
+	for _, entry in { { self._hourBox, "Hour", self:_displayHour() }, { self._minuteBox, "Minute", pad(self._minute) } } do
+		local box, which, text = entry[1], entry[2], entry[3]
+		local selected = self._selecting == which
+		box.Box.BackgroundColor3 = if selected then c.PrimaryContainer else c.SurfaceContainerHighest
+		box.Box.TextColor3 = if selected then c.OnPrimaryContainer else c.OnSurface
+		box.Box.Text = if input then "" else text
+		box.Input.Visible = input
+		box.Input.TextColor3 = box.Box.TextColor3
+		box.Input.PlaceholderText = text
+		box.Input.PlaceholderColor3 = c.OnSurfaceVariant
+		box.Layer:SetColor(box.Box.TextColor3)
+	end
+
+	if self._am then
+		local pm = self._hour >= 12
+		self._periodStroke.Color = c.Outline
+		self._periodDivider.BackgroundColor3 = c.Outline
+		for _, entry in { { self._am, not pm }, { self._pm, pm } } do
+			local btn, selected = entry[1], entry[2]
+			btn.BackgroundColor3 = c.TertiaryContainer
+			btn.BackgroundTransparency = if selected then 0 else 1
+			btn.TextColor3 = if selected then c.OnTertiaryContainer else c.OnSurfaceVariant
+		end
+	end
+
+	-- Dial: numbers, then the selector on top of the current value.
+	local dial = self._dial
+	dial.Visible = not input
+	dial.BackgroundColor3 = c.SurfaceContainerHighest
+	local angle, radius = self:_dialPoint()
+	local minuteMode = self._selecting == "Minute"
+	for i, label in self._labels do
+		local value, ring
+		if minuteMode then
+			label.Visible = i <= 12
+			value = ((i - 1) * 5)
+			label.Text = pad(value)
+			ring = OUTER
+			label.Position = polar((i - 1) * 30, ring)
+		elseif self._is24 then
+			label.Visible = true
+			local position = (i - 1) % 12
+			local inner = i > 12
+			value = if inner then (if position == 0 then 0 else position + 12) else (if position == 0 then 12 else position)
+			label.Text = if inner then pad(value) else tostring(value)
+			ring = if inner then INNER else OUTER
+			label.Position = polar(position * 30, ring)
+			Typography.Apply(label, if inner then "BodyMedium" else "BodyLarge")
+		else
+			label.Visible = true
+			local position = i % 12
+			value = if position == 0 then 12 else position
+			label.Text = tostring(value)
+			ring = OUTER
+			label.Position = polar(position * 30, ring)
+		end
+		-- The label under the handle reads on the primary color.
+		local under = label.Visible and label.Position == polar(angle, radius)
+		label.TextColor3 = if under then c.OnPrimary else c.OnSurface
+	end
+	self._handle.BackgroundColor3 = c.Primary
+	self._handle.Position = polar(angle, radius)
+	self._track.BackgroundColor3 = c.Primary
+	self._track.Size = UDim2.fromOffset(2, radius)
+	self._track.Position = polar(angle, radius / 2)
+	self._track.Rotation = angle
+	self._center.BackgroundColor3 = c.Primary
+
+	Common.SetIconColor(self._modeIcon, c.OnSurfaceVariant)
+	self._modeLayer:SetColor(c.OnSurfaceVariant)
+end
+
+function TimePicker:SetMode(mode: string)
+	self._mode = mode
+	Common.SetIcon(self._modeIcon, if mode == "Input" then "schedule" else "keyboard")
+	self._headline.Text = if mode == "Input" then "Enter time" else "Select time"
+	self:_render()
+end
+
+function TimePicker:SetTime(hour: number, minute: number)
+	self._hour = math.clamp(hour, 0, 23)
+	self._minute = math.clamp(minute, 0, 59)
+	self:_render()
+end
+
+function TimePicker:GetTime(): (number, number)
+	return self._hour, self._minute
+end
+
+function TimePicker:Show()
+	if not self.Instance.Parent then
+		warn("[MD3] TimePicker:Show needs props.Parent")
+		return
+	end
+	self.IsOpen = true
+	self._selecting = "Hour"
+	self:_render()
+	self.Instance.Visible = true
+	self._scrim.BackgroundTransparency = 1
+	TweenService:Create(self._scrim, Motion.Standard(Motion.Duration.Short3), { BackgroundTransparency = 0.68 }):Play()
+	Elevation.Apply(self._card, 3, self._theme.Colors.Shadow, Shape.ExtraLarge)
+end
+
+function TimePicker:Hide()
+	if not self.IsOpen then
+		return
+	end
+	self.IsOpen = false
+	Elevation.Remove(self._card)
+	self.Instance.Visible = false
+	self.Dismissed:Fire()
+end
+
+function TimePicker:SetTheme(theme)
+	self._theme = theme
+	self:_render()
+	for _, btn in self._buttons do
+		btn:SetTheme(theme)
+	end
+end
+
+function TimePicker:Destroy()
+	Elevation.Remove(self._card)
+	for _, btn in self._buttons do
+		btn:Destroy()
+	end
+	self._maid:Destroy()
+	self.Confirmed:DisconnectAll()
+	self.Dismissed:DisconnectAll()
+end
+
+return TimePicker
+end
+
+-- Components/Toolbar.lua
+loaders[newNode("Toolbar", N_Components)] = function(script, require)
+--[[
+	Material 3 Expressive Toolbars: actions for the current page.
+	"Docked": full width, 64 px, flush with the bottom of the screen (the
+	successor of the bottom app bar). "Floating": a pill that floats over
+	content, horizontal or vertical, optionally paired with a FAB.
+	"Standard" colors are surface ones; "Vibrant" uses the primary container.
+
+	local bar = MD3.Toolbar.new({
+		Type = "Floating",          -- or "Docked"
+		Color = "Vibrant",          -- or "Standard"
+		Vertical = false,
+		Items = {
+			{ Icon = "format_bold", Toggle = true },
+			{ Icon = "format_italic", Toggle = true, Selected = true },
+			{ Icon = "undo", Callback = function() end },
+		},
+		FAB = { Icon = "add", Callback = function() end },   -- floating only
+		Parent = screenGui,
+	})
+	bar.Activated:Connect(function(index, item) end)
+]]
+local Root = script.Parent.Parent
+local Create = require(Root.Util.Create)
+local Maid = require(Root.Util.Maid)
+local Signal = require(Root.Util.Signal)
+local Theme = require(Root.Core.Theme)
+local Typography = require(Root.Core.Typography)
+local Shape = require(Root.Core.Shape)
+local Elevation = require(Root.Core.Elevation)
+local StateLayer = require(Root.Core.StateLayer)
+local Common = require(script.Parent.Common)
+
+local Toolbar = {}
+Toolbar.__index = Toolbar
+
+local HEIGHT = 64 -- md.comp.toolbar.*.container-height
+local BUTTON = 48
+local FAB_SIZE = 56
+
+local function colorsFor(theme, vibrant: boolean)
+	local c = theme.Colors
+	if vibrant then
+		return {
+			container = c.PrimaryContainer,
+			icon = c.OnPrimaryContainer,
+			selectedContainer = c.SurfaceContainer,
+			selectedIcon = c.OnSurface,
+			fab = c.TertiaryContainer,
+			onFab = c.OnTertiaryContainer,
+		}
+	end
+	return {
+		container = c.SurfaceContainer,
+		icon = c.OnSurfaceVariant,
+		selectedContainer = c.SecondaryContainer,
+		selectedIcon = c.OnSecondaryContainer,
+		fab = c.PrimaryContainer,
+		onFab = c.OnPrimaryContainer,
+	}
+end
+
+function Toolbar.new(props)
+	props = props or {}
+	local self = setmetatable({}, Toolbar)
+	self._maid = Maid.new()
+	self._theme = props.Theme or Theme.Default()
+	self._floating = props.Type ~= "Docked"
+	self._vibrant = props.Color == "Vibrant"
+	self._vertical = self._floating and props.Vertical == true
+	self._entries = {}
+	self.Activated = Signal.new()
+
+	local root
+	local bar
+	if self._floating then
+		-- Root: the bar plus the optional FAB beside it.
+		root = Create("Frame") {
+			Name = props.Name or "MD3Toolbar",
+			BackgroundTransparency = 1,
+			AnchorPoint = props.AnchorPoint or (if self._vertical then Vector2.new(1, 0.5) else Vector2.new(0.5, 1)),
+			Position = props.Position or (if self._vertical then UDim2.new(1, -24, 0.5, 0) else UDim2.new(0.5, 0, 1, -16)),
+			Size = UDim2.fromOffset(0, 0),
+			AutomaticSize = Enum.AutomaticSize.XY,
+			ZIndex = props.ZIndex or 40,
+		}
+		Create("UIListLayout") {
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			FillDirection = if self._vertical then Enum.FillDirection.Vertical else Enum.FillDirection.Horizontal,
+			HorizontalAlignment = Enum.HorizontalAlignment.Center,
+			VerticalAlignment = Enum.VerticalAlignment.Center,
+			Padding = UDim.new(0, 8),
+			Parent = root,
+		}
+		-- The bar sits in a slot so its shadow stays out of the root's layout.
+		local slot = Create("Frame") {
+			Name = "BarSlot",
+			BackgroundTransparency = 1,
+			Size = UDim2.fromOffset(0, 0),
+			AutomaticSize = Enum.AutomaticSize.XY,
+			LayoutOrder = 1,
+			Parent = root,
+		}
+		bar = Create("Frame") {
+			Name = "Bar",
+			BorderSizePixel = 0,
+			Size = if self._vertical then UDim2.fromOffset(HEIGHT, 0) else UDim2.fromOffset(0, HEIGHT),
+			AutomaticSize = if self._vertical then Enum.AutomaticSize.Y else Enum.AutomaticSize.X,
+			ZIndex = root.ZIndex,
+			Parent = slot,
+		}
+		Shape.Corner(Shape.Full, bar)
+		Create("UIPadding") {
+			PaddingLeft = UDim.new(0, 8),
+			PaddingRight = UDim.new(0, 8),
+			PaddingTop = UDim.new(0, 8),
+			PaddingBottom = UDim.new(0, 8),
+			Parent = bar,
+		}
+		Create("UIListLayout") {
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			FillDirection = if self._vertical then Enum.FillDirection.Vertical else Enum.FillDirection.Horizontal,
+			HorizontalAlignment = Enum.HorizontalAlignment.Center,
+			VerticalAlignment = Enum.VerticalAlignment.Center,
+			Padding = UDim.new(0, 4),
+			Parent = bar,
+		}
+	else
+		root = Create("Frame") {
+			Name = props.Name or "MD3Toolbar",
+			BorderSizePixel = 0,
+			AnchorPoint = props.AnchorPoint or Vector2.new(0, 1),
+			Position = props.Position or UDim2.fromScale(0, 1),
+			Size = props.Size or UDim2.new(1, 0, 0, HEIGHT),
+			ZIndex = props.ZIndex or 40,
+		}
+		Create("UIPadding") { PaddingLeft = UDim.new(0, 16), PaddingRight = UDim.new(0, 16), Parent = root }
+		Create("UIListLayout") {
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			FillDirection = Enum.FillDirection.Horizontal,
+			HorizontalAlignment = Enum.HorizontalAlignment.Center,
+			VerticalAlignment = Enum.VerticalAlignment.Center,
+			HorizontalFlex = Enum.UIFlexAlignment.SpaceEvenly,
+			Padding = UDim.new(0, 4),
+			Parent = root,
+		}
+		bar = root
+	end
+	self.Instance = root
+	self._bar = bar
+
+	for index, item in props.Items or {} do
+		self:_buildItem(index, item)
+	end
+
+	if self._floating and props.FAB then
+		self:_buildFab(props.FAB)
+	end
+
+	self:_render()
+	self._maid:GiveTask(self._theme.Changed:Connect(function()
+		self:_render()
+	end))
+	if props.Parent then
+		root.Parent = props.Parent
+		self:_applyElevation()
+	end
+	return self
+end
+
+function Toolbar:_buildItem(index: number, item)
+	local bar = self._bar
+	local button = Create("TextButton") {
+		Name = item.Text or item.Icon or ("Item" .. index),
+		AutoButtonColor = false,
+		Text = "",
+		BorderSizePixel = 0,
+		Size = UDim2.fromOffset(if item.Text then 0 else BUTTON, BUTTON),
+		AutomaticSize = if item.Text then Enum.AutomaticSize.X else Enum.AutomaticSize.None,
+		LayoutOrder = index,
+		ZIndex = bar.ZIndex + 1,
+		Parent = bar,
+	}
+	Shape.Corner(Shape.Full, button)
+	local content = Create("Frame") {
+		Name = "Content",
+		BackgroundTransparency = 1,
+		Size = if item.Text then UDim2.fromScale(0, 1) else UDim2.fromScale(1, 1),
+		AutomaticSize = if item.Text then Enum.AutomaticSize.X else Enum.AutomaticSize.None,
+		ZIndex = button.ZIndex + 3,
+		Parent = button,
+	}
+	if item.Text then
+		Create("UIPadding") { PaddingLeft = UDim.new(0, 16), PaddingRight = UDim.new(0, 16), Parent = content }
+	end
+	Create("UIListLayout") {
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		FillDirection = Enum.FillDirection.Horizontal,
+		HorizontalAlignment = Enum.HorizontalAlignment.Center,
+		VerticalAlignment = Enum.VerticalAlignment.Center,
+		Padding = UDim.new(0, 8),
+		Parent = content,
+	}
+	local entry = { Button = button, Item = item, Selected = item.Selected == true }
+	if item.Icon then
+		entry.Icon = Common.Icon(item.Icon, 24, content, { LayoutOrder = 1, ZIndex = content.ZIndex })
+	end
+	if item.Text then
+		entry.Label = Create("TextLabel") {
+			Name = "Label",
+			BackgroundTransparency = 1,
+			AutomaticSize = Enum.AutomaticSize.X,
+			Size = UDim2.fromScale(0, 1),
+			Text = item.Text,
+			LayoutOrder = 2,
+			ZIndex = content.ZIndex,
+			Parent = content,
+		}
+		Typography.Apply(entry.Label, "LabelLarge")
+	end
+	entry.Layer = StateLayer.new(button, Color3.new(1, 1, 1), Shape.Full)
+	self._maid:GiveTask(entry.Layer)
+	Common.BindPress(self._maid, button, entry.Layer, {
+		Disabled = function()
+			return item.Disabled == true
+		end,
+	})
+	self._maid:GiveTask(button.Activated:Connect(function()
+		if item.Disabled then
+			return
+		end
+		if item.Toggle then
+			entry.Selected = not entry.Selected
+			self:_render()
+		end
+		self.Activated:Fire(index, item, entry.Selected)
+		if item.Callback then
+			task.spawn(item.Callback, entry.Selected)
+		end
+	end))
+	self._entries[index] = entry
+end
+
+function Toolbar:_buildFab(spec)
+	local slot = Create("Frame") {
+		Name = "FABSlot",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromOffset(FAB_SIZE, FAB_SIZE),
+		LayoutOrder = 2,
+		Parent = self.Instance,
+	}
+	local fab = Create("TextButton") {
+		Name = "FAB",
+		AutoButtonColor = false,
+		Text = "",
+		BorderSizePixel = 0,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = self.Instance.ZIndex,
+		Parent = slot,
+	}
+	Shape.Corner(Shape.Large, fab)
+	self._fab = fab
+	self._fabIcon = Common.Icon(spec.Icon or "add", 24, fab, {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		ZIndex = fab.ZIndex + 3,
+	})
+	self._fabLayer = StateLayer.new(fab, Color3.new(1, 1, 1), Shape.Large)
+	self._maid:GiveTask(self._fabLayer)
+	Common.BindPress(self._maid, fab, self._fabLayer)
+	self.FABActivated = Signal.new()
+	self._maid:GiveTask(fab.Activated:Connect(function()
+		self.FABActivated:Fire()
+		if spec.Callback then
+			task.spawn(spec.Callback)
+		end
+	end))
+end
+
+function Toolbar:_applyElevation()
+	local shadow = self._theme.Colors.Shadow
+	if self._floating then
+		Elevation.Apply(self._bar, 3, shadow, Shape.Full)
+		if self._fab then
+			Elevation.Apply(self._fab, 3, shadow, Shape.Large)
+		end
+	end
+end
+
+function Toolbar:_render()
+	local colors = colorsFor(self._theme, self._vibrant)
+	self._bar.BackgroundColor3 = colors.container
+	for _, entry in self._entries do
+		local selected = entry.Selected
+		local fade = if entry.Item.Disabled then 0.62 else 0
+		local color = if selected then colors.selectedIcon else colors.icon
+		Common.Set(entry.Button, {
+			BackgroundColor3 = colors.selectedContainer,
+			BackgroundTransparency = if selected then 0 else 1,
+		})
+		Common.SetIconColor(entry.Icon, color, fade)
+		if entry.Label then
+			entry.Label.TextColor3 = color
+			entry.Label.TextTransparency = fade
+		end
+		entry.Layer:SetColor(color)
+	end
+	if self._fab then
+		self._fab.BackgroundColor3 = colors.fab
+		Common.SetIconColor(self._fabIcon, colors.onFab)
+		self._fabLayer:SetColor(colors.onFab)
+	end
+end
+
+-- Toggle items: sets the selected state (no event).
+function Toolbar:SetSelected(index: number, selected: boolean)
+	local entry = self._entries[index]
+	if entry then
+		entry.Selected = selected
+		self:_render()
+	end
+end
+
+function Toolbar:GetSelected(index: number): boolean
+	local entry = self._entries[index]
+	return entry ~= nil and entry.Selected
+end
+
+function Toolbar:SetTheme(theme)
+	self._theme = theme
+	self:_render()
+end
+
+function Toolbar:Destroy()
+	Elevation.Remove(self._bar)
+	if self._fab then
+		Elevation.Remove(self._fab)
+		self.FABActivated:DisconnectAll()
+	end
+	self._maid:Destroy()
+	self.Activated:DisconnectAll()
+	self.Instance:Destroy()
+end
+
+return Toolbar
+end
+
+-- Components/Tooltip.lua
+loaders[newNode("Tooltip", N_Components)] = function(script, require)
+--[[
+	Material 3 Tooltips. Plain: a short label (inverse surface). Rich: a
+	title, supporting text and optional actions (surface container).
+	Shown when the pointer rests on `Target` (or on a long press), drawn on
+	the target's ScreenGui so nothing clips them.
+
+	MD3.Tooltip.new({ Target = saveButton.Instance, Text = "Save" })
+	MD3.Tooltip.new({
+		Target = infoIcon,
+		Title = "Auto farm",
+		Text = "Attacks the nearest enemy until you turn it off.",
+		Actions = { { Text = "Learn more", Callback = function() end } },
+	})
+]]
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+
+local Root = script.Parent.Parent
+local Create = require(Root.Util.Create)
+local Maid = require(Root.Util.Maid)
+local Theme = require(Root.Core.Theme)
+local Typography = require(Root.Core.Typography)
+local Shape = require(Root.Core.Shape)
+local Motion = require(Root.Core.Motion)
+local Elevation = require(Root.Core.Elevation)
+local Common = require(script.Parent.Common)
+local Button = require(script.Parent.Button)
+
+local Tooltip = {}
+Tooltip.__index = Tooltip
+
+local GAP = 4 -- between the target and the tooltip
+local PLAIN_MAX_WIDTH = 200
+local RICH_WIDTH = 312
+local LONG_PRESS = 0.5
+
+function Tooltip.new(props)
+	props = props or {}
+	local self = setmetatable({}, Tooltip)
+	self._maid = Maid.new()
+	self._theme = props.Theme or Theme.Default()
+	self._target = props.Target
+	self._layer = props.Parent
+	self._delay = props.Delay or 0.5
+	self._rich = props.Rich or props.Title ~= nil or props.Actions ~= nil
+	self._buttons = {}
+	self._token = 0
+	self.Visible = false
+
+	local ok, root = pcall(Instance.new, "CanvasGroup") -- fades as one
+	if not ok then
+		root = Instance.new("Frame")
+	end
+	root.Name = props.Name or "MD3Tooltip"
+	root.BorderSizePixel = 0
+	root.AutomaticSize = Enum.AutomaticSize.XY
+	root.Size = UDim2.fromOffset(0, 0)
+	root.Visible = false
+	root.ZIndex = props.ZIndex or 900
+	Shape.Corner(if self._rich then Shape.Medium else Shape.ExtraSmall, root)
+	if self._rich then
+		Create("UIPadding") {
+			PaddingTop = UDim.new(0, 12),
+			PaddingBottom = UDim.new(0, if props.Actions then 8 else 12),
+			PaddingLeft = UDim.new(0, 16),
+			PaddingRight = UDim.new(0, 16),
+			Parent = root,
+		}
+	else
+		Create("UIPadding") {
+			PaddingTop = UDim.new(0, 4),
+			PaddingBottom = UDim.new(0, 4),
+			PaddingLeft = UDim.new(0, 8),
+			PaddingRight = UDim.new(0, 8),
+			Parent = root,
+		}
+		Create("UISizeConstraint") { MinSize = Vector2.new(0, 24), Parent = root }
+	end
+	Create("UIListLayout") {
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		FillDirection = Enum.FillDirection.Vertical,
+		VerticalAlignment = Enum.VerticalAlignment.Center,
+		Padding = UDim.new(0, 4),
+		Parent = root,
+	}
+
+	local width = if self._rich then RICH_WIDTH - 32 else nil
+	if self._rich and props.Title then
+		local title = Create("TextLabel") {
+			Name = "Title",
+			BackgroundTransparency = 1,
+			Size = UDim2.fromOffset(width, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			Text = props.Title,
+			TextWrapped = true,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			LayoutOrder = 1,
+			Parent = root,
+		}
+		Typography.Apply(title, "TitleSmall")
+		self._title = title
+	end
+
+	local text = Create("TextLabel") {
+		Name = "Text",
+		BackgroundTransparency = 1,
+		Size = if width then UDim2.fromOffset(width, 0) else UDim2.fromOffset(0, 0),
+		AutomaticSize = if width then Enum.AutomaticSize.Y else Enum.AutomaticSize.XY,
+		Text = props.Text or "",
+		TextWrapped = true,
+		TextXAlignment = if self._rich then Enum.TextXAlignment.Left else Enum.TextXAlignment.Center,
+		LayoutOrder = 2,
+		Parent = root,
+	}
+	if not width then
+		Create("UISizeConstraint") { MaxSize = Vector2.new(PLAIN_MAX_WIDTH, math.huge), Parent = text }
+	end
+	Typography.Apply(text, if self._rich then "BodyMedium" else "BodySmall")
+	self._text = text
+
+	if self._rich and props.Actions then
+		local row = Create("Frame") {
+			Name = "Actions",
+			BackgroundTransparency = 1,
+			Size = UDim2.fromOffset(width, 40),
+			LayoutOrder = 3,
+			Parent = root,
+		}
+		Create("UIListLayout") {
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			FillDirection = Enum.FillDirection.Horizontal,
+			Padding = UDim.new(0, 8),
+			Parent = row,
+		}
+		Create("UIPadding") { PaddingLeft = UDim.new(0, -12), Parent = row } -- text buttons sit flush with the text
+		for i, action in props.Actions do
+			local btn = Button.new({ Text = action.Text, Variant = "Text", Theme = self._theme, LayoutOrder = i, Parent = row })
+			btn.Activated:Connect(function()
+				if action.Callback then
+					task.spawn(action.Callback)
+				end
+				self:Hide()
+			end)
+			table.insert(self._buttons, btn)
+		end
+	end
+
+	self.Instance = root
+	self:_applyTheme()
+	self._maid:GiveTask(self._theme.Changed:Connect(function()
+		self:_applyTheme()
+	end))
+	self._maid:GiveTask(root)
+
+	-- Over the tooltip itself (rich tooltips stay open while it is).
+	self._maid:GiveTask(root.MouseEnter:Connect(function()
+		self._overTip = true
+	end))
+	self._maid:GiveTask(root.MouseLeave:Connect(function()
+		self._overTip = false
+		if self._rich then
+			self:_hideSoon(0.15)
+		end
+	end))
+
+	if self._target then
+		self:_bind(self._target)
+	end
+	return self
+end
+
+function Tooltip:_applyTheme()
+	local c = self._theme.Colors
+	local root = self.Instance
+	if self._rich then
+		root.BackgroundColor3 = c.SurfaceContainer
+		self._text.TextColor3 = c.OnSurfaceVariant
+		if self._title then
+			self._title.TextColor3 = c.OnSurfaceVariant
+		end
+	else
+		root.BackgroundColor3 = c.InverseSurface
+		self._text.TextColor3 = c.InverseOnSurface
+	end
+end
+
+function Tooltip:_bind(target: GuiObject)
+	local maid = self._maid
+	local hoverable = not (UserInputService.TouchEnabled and not UserInputService.MouseEnabled)
+	maid:GiveTask(target.MouseEnter:Connect(function()
+		if hoverable then
+			self:_showSoon(self._delay)
+		end
+	end))
+	maid:GiveTask(target.MouseLeave:Connect(function()
+		self:_hideSoon(if self._rich then 0.15 else 0)
+	end))
+	maid:GiveTask(target.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.Touch then
+			self:_showSoon(LONG_PRESS) -- long press
+		elseif Common.IsPress(input) and not self._rich then
+			self:Hide() -- clicking the target dismisses a plain tooltip
+		end
+	end))
+	maid:GiveTask(target.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.Touch then
+			if self.Visible then
+				if not self._rich then
+					self:_hideSoon(1.5)
+				end
+			else
+				self._token += 1 -- released before the long press: not a tooltip
+			end
+		end
+	end))
+	-- A tap or click anywhere else closes it.
+	maid:GiveTask(UserInputService.InputBegan:Connect(function(input)
+		if self.Visible and Common.IsPress(input) and not Common.Contains(self.Instance, input.Position)
+			and not Common.Contains(target, input.Position) then
+			self:Hide()
+		end
+	end))
+	maid:GiveTask(target.Destroying:Connect(function()
+		self:Destroy()
+	end))
+end
+
+function Tooltip:_showSoon(delay: number)
+	self._token += 1
+	local token = self._token
+	task.delay(delay, function()
+		if self._token == token then
+			self:Show()
+		end
+	end)
+end
+
+function Tooltip:_hideSoon(delay: number)
+	self._token += 1
+	local token = self._token
+	if delay <= 0 then
+		self:Hide()
+		return
+	end
+	task.delay(delay, function()
+		if self._token == token and not self._overTip then
+			self:Hide()
+		end
+	end)
+end
+
+-- Shows the tooltip next to its target (or at `position`, in the layer's
+-- pixels, when given).
+function Tooltip:Show(position: Vector2?)
+	local target = self._target
+	local layer = self._layer or Common.LayerOf(target)
+	if not layer then
+		return
+	end
+	local root = self.Instance
+	root.Parent = layer
+	local layerSize = layer.AbsoluteSize
+
+	if position then
+		root.AnchorPoint = Vector2.new(0, 0)
+		root.Position = UDim2.fromOffset(position.X, position.Y)
+	elseif target then
+		local pos = Common.PositionIn(target, layer)
+		local size = target.AbsoluteSize
+		if self._rich then
+			-- Below the target, left-aligned; above it near the bottom.
+			local below = pos.Y + size.Y + GAP + 160 < layerSize.Y
+			local x = math.clamp(pos.X, 8, math.max(8, layerSize.X - RICH_WIDTH - 8))
+			root.AnchorPoint = Vector2.new(0, if below then 0 else 1)
+			root.Position = UDim2.fromOffset(x, if below then pos.Y + size.Y + GAP else pos.Y - GAP)
+		else
+			-- Centered above the target; below it at the top of the screen.
+			local above = pos.Y - GAP - 24 > 0
+			local low = 8 + PLAIN_MAX_WIDTH / 4
+			local x = math.clamp(pos.X + size.X / 2, low, math.max(low, layerSize.X - 8 - PLAIN_MAX_WIDTH / 4))
+			root.AnchorPoint = Vector2.new(0.5, if above then 1 else 0)
+			root.Position = UDim2.fromOffset(x, if above then pos.Y - GAP else pos.Y + size.Y + GAP)
+		end
+	end
+
+	if not self.Visible then
+		self.Visible = true
+		root.Visible = true
+		if root:IsA("CanvasGroup") then
+			root.GroupTransparency = 1
+			TweenService:Create(root, Motion.Standard(Motion.Duration.Short3), { GroupTransparency = 0 }):Play()
+		end
+		if self._rich then
+			Elevation.Apply(root, 2, self._theme.Colors.Shadow, Shape.Medium)
+		end
+	end
+end
+
+function Tooltip:Hide()
+	self._token += 1
+	if not self.Visible then
+		return
+	end
+	self.Visible = false
+	self._overTip = false
+	local root = self.Instance
+	Elevation.Remove(root)
+	if root:IsA("CanvasGroup") then
+		local tween = TweenService:Create(root, Motion.Standard(Motion.Duration.Short2), { GroupTransparency = 1 })
+		tween.Completed:Once(function()
+			if not self.Visible then
+				root.Visible = false
+			end
+		end)
+		tween:Play()
+	else
+		root.Visible = false
+	end
+end
+
+function Tooltip:SetText(text: string)
+	self._text.Text = text
+end
+
+function Tooltip:SetTheme(theme)
+	self._theme = theme
+	self:_applyTheme()
+	for _, btn in self._buttons do
+		btn:SetTheme(theme)
+	end
+end
+
+function Tooltip:Destroy()
+	if self._destroyed then
+		return
+	end
+	self._destroyed = true
+	self._token += 1
+	Elevation.Remove(self.Instance)
+	for _, btn in self._buttons do
+		btn:Destroy()
+	end
+	self._maid:Destroy()
+end
+
+return Tooltip
+end
+
 -- Components/TopAppBar.lua
 loaders[newNode("TopAppBar", N_Components)] = function(script, require)
 --[[
@@ -3276,10 +10216,64 @@ local LAYERS = 3
 -- which normal LocalScripts and some executors don't have.)
 local shadows = setmetatable({}, { __mode = "k" })
 
-local function syncTransform(holder: Frame, surface: GuiObject)
+-- The UIScale factor children of `gui` are drawn at.
+local function effectiveScale(gui: Instance?): number
+	local scale = 1
+	local node = gui
+	while node do
+		local uiScale = node:FindFirstChildOfClass("UIScale")
+		if uiScale then
+			scale *= uiScale.Scale
+		end
+		node = node.Parent
+	end
+	return math.max(scale, 0.001)
+end
+
+-- True when `parent` lays out its children (a sibling shadow would get a
+-- slot of its own next to the surface instead of sitting behind it).
+local LAYOUTS = { "UIListLayout", "UIGridLayout", "UITableLayout", "UIPageLayout" }
+local function laysOut(parent: Instance?): boolean
+	if not parent then
+		return false
+	end
+	for _, class in LAYOUTS do
+		if parent:FindFirstChildOfClass(class) then
+			return true
+		end
+	end
+	return false
+end
+
+local function syncTransform(holder: Frame, surface: GuiObject, laidOut: boolean?)
+	if laidOut then
+		-- The layout moved the surface without touching its Position, so
+		-- follow where it really is: nudge the holder by the gap between the
+		-- two (screen pixels -> the parent's units). Works whatever the
+		-- parent's padding does to the holder's Folder.
+		local scale = effectiveScale(surface.Parent)
+		holder.AnchorPoint = Vector2.new(0, 0)
+		local dx = (surface.AbsolutePosition.X - holder.AbsolutePosition.X) / scale
+		local dy = (surface.AbsolutePosition.Y - holder.AbsolutePosition.Y) / scale
+		if math.abs(dx) > 0.25 or math.abs(dy) > 0.25 then
+			local current = holder.Position
+			holder.Position = UDim2.fromOffset(current.X.Offset + dx, current.Y.Offset + dy)
+		end
+		holder.Size = UDim2.fromOffset(surface.AbsoluteSize.X / scale, surface.AbsoluteSize.Y / scale)
+		holder.Rotation = surface.Rotation
+		holder.Visible = surface.Visible
+		return
+	end
 	holder.AnchorPoint = surface.AnchorPoint
 	holder.Position = surface.Position
-	holder.Size = surface.Size
+	if surface.AutomaticSize == Enum.AutomaticSize.None then
+		holder.Size = surface.Size
+	else
+		-- Size is only the minimum of an AutomaticSize surface: follow what
+		-- it actually grew to (screen pixels -> the parent's units).
+		local scale = effectiveScale(surface.Parent)
+		holder.Size = UDim2.fromOffset(surface.AbsoluteSize.X / scale, surface.AbsoluteSize.Y / scale)
+	end
 	holder.Rotation = surface.Rotation
 	holder.LayoutOrder = surface.LayoutOrder - 1
 	holder.Visible = surface.Visible
@@ -3303,7 +10297,11 @@ function Elevation.Apply(surface: GuiObject, level: number, shadowColor: Color3?
 		BackgroundTransparency = 1,
 		ZIndex = math.max(surface.ZIndex - 1, 0),
 	}
-	syncTransform(holder, surface)
+	local laidOut = laysOut(surface.Parent)
+	local function sync()
+		syncTransform(holder, surface, laidOut)
+	end
+	sync()
 
 	for i = 1, LAYERS do
 		local growth = (spec.spread / LAYERS) * i
@@ -3322,22 +10320,34 @@ function Elevation.Apply(surface: GuiObject, level: number, shadowColor: Color3?
 		}
 	end
 
-	holder.Parent = surface.Parent
+	if laidOut then
+		-- In a Folder, so the layout leaves the holder alone.
+		local folder = surface.Parent:FindFirstChild("_MD3Shadows")
+		if not folder then
+			folder = Instance.new("Folder")
+			folder.Name = "_MD3Shadows"
+			folder.Parent = surface.Parent
+		end
+		holder.Parent = folder
+	else
+		holder.Parent = surface.Parent
+	end
 	shadows[surface] = holder
 
 	local connections = {}
-	table.insert(connections, surface:GetPropertyChangedSignal("Position"):Connect(function()
-		syncTransform(holder, surface)
+	table.insert(connections, surface:GetPropertyChangedSignal("Position"):Connect(sync))
+	table.insert(connections, surface:GetPropertyChangedSignal("Size"):Connect(sync))
+	table.insert(connections, surface:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		if laidOut or surface.AutomaticSize ~= Enum.AutomaticSize.None then
+			sync()
+		end
 	end))
-	table.insert(connections, surface:GetPropertyChangedSignal("Size"):Connect(function()
-		syncTransform(holder, surface)
-	end))
-	table.insert(connections, surface:GetPropertyChangedSignal("AnchorPoint"):Connect(function()
-		syncTransform(holder, surface)
-	end))
-	table.insert(connections, surface:GetPropertyChangedSignal("Visible"):Connect(function()
-		syncTransform(holder, surface)
-	end))
+	if laidOut then
+		table.insert(connections, surface:GetPropertyChangedSignal("AbsolutePosition"):Connect(sync))
+		table.insert(connections, holder:GetPropertyChangedSignal("AbsolutePosition"):Connect(sync))
+	end
+	table.insert(connections, surface:GetPropertyChangedSignal("AnchorPoint"):Connect(sync))
+	table.insert(connections, surface:GetPropertyChangedSignal("Visible"):Connect(sync))
 	table.insert(connections, surface.AncestryChanged:Connect(function(_, parent)
 		if not parent then
 			holder:Destroy()
@@ -8293,6 +15303,12 @@ loaders[newNode("Motion", N_Core)] = function(script, require)
 -- equivalents to the M3 "standard" / "emphasized" curves (Roblox TweenInfo
 -- doesn't accept arbitrary cubic-bezier control points, so these are the
 -- nearest EasingStyle/EasingDirection matches).
+--
+-- M3 Expressive moves on springs instead of curves: Motion.Spring holds the
+-- six spring tokens and Motion.Animate runs one (TweenService can't).
+local RunService = game:GetService("RunService")
+local Signal = require(script.Parent.Parent.Util.Signal)
+
 local Motion = {}
 
 Motion.Duration = {
@@ -8308,6 +15324,10 @@ Motion.Duration = {
 	Long2 = 0.50,
 	Long3 = 0.55,
 	Long4 = 0.60,
+	ExtraLong1 = 0.70,
+	ExtraLong2 = 0.80,
+	ExtraLong3 = 0.90,
+	ExtraLong4 = 1.00,
 }
 
 function Motion.Standard(duration: number?): TweenInfo
@@ -8324,6 +15344,181 @@ end
 
 function Motion.Accelerate(duration: number?): TweenInfo
 	return TweenInfo.new(duration or Motion.Duration.Short2, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+end
+
+-- md.sys.motion.spring.*: "spatial" springs move things (position, size,
+-- shape) and may overshoot a little; "effects" springs change color and
+-- opacity and never overshoot.
+Motion.Spring = {
+	FastSpatial = { Damping = 0.9, Stiffness = 1400 },
+	DefaultSpatial = { Damping = 0.9, Stiffness = 700 },
+	SlowSpatial = { Damping = 0.9, Stiffness = 300 },
+	FastEffects = { Damping = 1, Stiffness = 3800 },
+	DefaultEffects = { Damping = 1, Stiffness = 1600 },
+	SlowEffects = { Damping = 1, Stiffness = 800 },
+}
+
+-- Property values as plain number lists, so one spring can drive any of them.
+local function pack(value)
+	local kind = typeof(value)
+	if kind == "number" then
+		return { value }, kind
+	elseif kind == "UDim2" then
+		return { value.X.Scale, value.X.Offset, value.Y.Scale, value.Y.Offset }, kind
+	elseif kind == "UDim" then
+		return { value.Scale, value.Offset }, kind
+	elseif kind == "Vector2" then
+		return { value.X, value.Y }, kind
+	elseif kind == "Color3" then
+		return { value.R, value.G, value.B }, kind
+	end
+	return nil, kind
+end
+
+local function unpack(list, kind)
+	if kind == "number" then
+		return list[1]
+	elseif kind == "UDim2" then
+		return UDim2.new(list[1], list[2], list[3], list[4])
+	elseif kind == "UDim" then
+		return UDim.new(list[1], list[2])
+	elseif kind == "Vector2" then
+		return Vector2.new(list[1], list[2])
+	end
+	return Color3.new(math.clamp(list[1], 0, 1), math.clamp(list[2], 0, 1), math.clamp(list[3], 0, 1))
+end
+
+local STEP = 1 / 240 -- integration step, s
+local running = {} -- instance -> { [property] = state }
+local count = 0
+local connection = nil
+
+local function remove(instance, property, state): boolean
+	local props = running[instance]
+	if props and props[property] == state then
+		props[property] = nil
+		count -= 1
+		if next(props) == nil then
+			running[instance] = nil
+		end
+		return true
+	end
+	return false
+end
+
+local function step(dt: number)
+	dt = math.min(dt, 0.1) -- a hitch shouldn't fling things around
+	-- Completed handlers may start new springs; fire them after the walk.
+	local done = {}
+	local function finish(instance, property, state)
+		remove(instance, property, state)
+		table.insert(done, { state.Handle, property })
+	end
+	for instance, props in running do
+		for property, state in props do
+			local k, c = state.Stiffness, state.Friction
+			local remaining = dt
+			while remaining > 0 do
+				local h = math.min(STEP, remaining)
+				remaining -= h
+				for i, x in state.Value do
+					local v = state.Velocity[i] + (-k * (x - state.Goal[i]) - c * state.Velocity[i]) * h
+					state.Velocity[i] = v
+					state.Value[i] = x + v * h
+				end
+			end
+			local settled = true
+			for i, x in state.Value do
+				if math.abs(x - state.Goal[i]) > state.Epsilon[i] or math.abs(state.Velocity[i]) > state.Epsilon[i] * 10 then
+					settled = false
+					break
+				end
+			end
+			local value = if settled then state.Target else unpack(state.Value, state.Kind)
+			if not pcall(function()
+				instance[property] = value
+			end) or settled then
+				finish(instance, property, state)
+			end
+		end
+	end
+	for _, entry in done do
+		entry[1].Completed:Fire(entry[2])
+	end
+	-- (After the handlers: one that starts a new spring reuses this
+	-- connection instead of connecting while Heartbeat is firing.)
+	if count == 0 and connection then
+		connection:Disconnect()
+		connection = nil
+	end
+end
+
+--[[
+	Animates `goals` ({ Property = value }) on `instance` with a spring
+	(default Motion.Spring.DefaultSpatial). Numbers, UDim2, UDim, Vector2
+	and Color3 animate; other values are set at once. A new goal for a
+	property that's still moving keeps its velocity, so springs retarget
+	smoothly. Returns a handle: handle.Completed fires once per property as
+	it settles; handle:Stop() freezes them where they are.
+
+	Motion.Animate(frame, { Size = UDim2.fromOffset(120, 40) }, Motion.Spring.FastSpatial)
+]]
+function Motion.Animate(instance: Instance, goals, spring)
+	spring = spring or Motion.Spring.DefaultSpatial
+	local stiffness = spring.Stiffness
+	local friction = 2 * spring.Damping * math.sqrt(stiffness)
+	local handle = { Completed = Signal.new(), _states = {} }
+
+	for property, target in goals do
+		local goal, kind = pack(target)
+		local current = goal and pack(instance[property])
+		if not goal or not current or #current ~= #goal then
+			instance[property] = target
+			continue
+		end
+		local props = running[instance]
+		if not props then
+			props = {}
+			running[instance] = props
+		end
+		local previous = props[property]
+		local velocity = {}
+		local epsilon = {}
+		for i = 1, #goal do
+			velocity[i] = if previous and previous.Kind == kind then previous.Velocity[i] or 0 else 0
+			-- Offsets settle to a hundredth of a pixel, scales to 1e-4.
+			epsilon[i] = math.max(math.abs(goal[i] - current[i]) * 1e-3, 1e-4)
+		end
+		if previous then
+			count -= 1
+		end
+		local state = {
+			Value = current,
+			Velocity = velocity,
+			Goal = goal,
+			Target = target,
+			Kind = kind,
+			Epsilon = epsilon,
+			Stiffness = stiffness,
+			Friction = friction,
+			Handle = handle,
+		}
+		props[property] = state
+		handle._states[property] = state
+		count += 1
+	end
+
+	if count > 0 and not connection then
+		connection = RunService.Heartbeat:Connect(step)
+	end
+
+	function handle:Stop()
+		for property, state in self._states do
+			remove(instance, property, state)
+		end
+		table.clear(self._states)
+	end
+	return handle
 end
 
 return Motion
@@ -8472,14 +15667,18 @@ end
 
 -- Core/Shape.lua
 loaders[newNode("Shape", N_Core)] = function(script, require)
--- Material 3 shape scale (corner radius tokens).
+-- Material 3 shape scale (corner radius tokens), including the M3
+-- Expressive steps (LargeIncreased, ExtraLargeIncreased, ExtraExtraLarge).
 local Shape = {
 	None = UDim.new(0, 0),
 	ExtraSmall = UDim.new(0, 4),
 	Small = UDim.new(0, 8),
 	Medium = UDim.new(0, 12),
 	Large = UDim.new(0, 16),
+	LargeIncreased = UDim.new(0, 20),
 	ExtraLarge = UDim.new(0, 28),
+	ExtraLargeIncreased = UDim.new(0, 32),
+	ExtraExtraLarge = UDim.new(0, 48),
 	Full = UDim.new(1, 0), -- pill / fully rounded, pair with UICorner on a fixed-height element
 }
 
@@ -8490,6 +15689,80 @@ function Shape.Corner(radius: UDim, parent: Instance?): UICorner
 		corner.Parent = parent
 	end
 	return corner
+end
+
+local function clipGroup(name: string, zIndex: number)
+	local ok, group = pcall(Instance.new, "CanvasGroup")
+	if not ok then -- no CanvasGroup: square corners, but still clipped
+		group = Instance.new("Frame")
+		group.ClipsDescendants = true
+	end
+	group.Name = name
+	group.BackgroundTransparency = 1
+	group.BorderSizePixel = 0
+	group.ZIndex = zIndex
+	return group
+end
+
+--[[
+	A surface whose two ends are rounded differently: UICorner rounds all
+	four corners alike, but connected button groups and split buttons have
+	fully round outer corners and small inner ones.
+
+	Two nested CanvasGroups each clip to one end's radius. The outer one
+	spans twice the host toward the end side, so only its start corners
+	touch the host; the inner one spans twice the host toward the start
+	side. What they both let through is the host's rectangle with
+	`startRadius` corners at the start (left, or top when `vertical`) and
+	`endRadius` corners at the end. Everything is in scale units, so it
+	follows the host's size (AutomaticSize, UIScale).
+
+	Put the background, state layer and ripples in `.Body`, which covers the
+	host exactly; keep text and icons outside it (ZIndex above `.Instance`)
+	so they aren't rasterized into the groups.
+
+	local sided = Shape.Sided(button, Shape.Full, UDim.new(0, 8))
+	sided.Body.BackgroundColor3 = color
+	sided:SetRadii(Shape.Full, UDim.new(0.5, 0), tweenInfo) -- morph
+]]
+function Shape.Sided(host: GuiObject, startRadius: UDim, endRadius: UDim, vertical: boolean?)
+	local outer = clipGroup("SidedStart", host.ZIndex)
+	local inner = clipGroup("SidedEnd", host.ZIndex)
+	local body = Instance.new("Frame")
+	body.Name = "Body"
+	body.BorderSizePixel = 0
+	body.ZIndex = host.ZIndex
+	if vertical then
+		outer.Size = UDim2.fromScale(1, 2)
+		inner.Position = UDim2.fromScale(0, -0.5)
+		inner.Size = UDim2.fromScale(1, 1)
+		body.Position = UDim2.fromScale(0, 0.5)
+		body.Size = UDim2.fromScale(1, 0.5)
+	else
+		outer.Size = UDim2.fromScale(2, 1)
+		inner.Position = UDim2.fromScale(-0.5, 0)
+		inner.Size = UDim2.fromScale(1, 1)
+		body.Position = UDim2.fromScale(0.5, 0)
+		body.Size = UDim2.fromScale(0.5, 1)
+	end
+	local startCorner = Shape.Corner(startRadius, outer)
+	local endCorner = Shape.Corner(endRadius, inner)
+	body.Parent = inner
+	inner.Parent = outer
+	outer.Parent = host
+
+	local sided = { Instance = outer, Body = body, StartCorner = startCorner, EndCorner = endCorner }
+	function sided:SetRadii(newStart: UDim, newEnd: UDim, tweenInfo: TweenInfo?)
+		if tweenInfo then
+			local TweenService = game:GetService("TweenService")
+			TweenService:Create(startCorner, tweenInfo, { CornerRadius = newStart }):Play()
+			TweenService:Create(endCorner, tweenInfo, { CornerRadius = newEnd }):Play()
+		else
+			startCorner.CornerRadius = newStart
+			endCorner.CornerRadius = newEnd
+		end
+	end
+	return sided
 end
 
 return Shape
@@ -8583,7 +15856,7 @@ local function buildPalettes(seed: Color3)
 	}
 end
 
-local function buildScheme(p, isDark: boolean)
+local function buildBaseScheme(p, isDark: boolean)
 	local N, NV = p.Neutral, p.NeutralVariant
 
 	if isDark then
@@ -8679,6 +15952,22 @@ local function buildScheme(p, isDark: boolean)
 		SurfaceContainerHigh = N:Tone(92),
 		SurfaceContainerHighest = N:Tone(90),
 	}
+end
+
+-- The base scheme plus the roles that read the same in light and dark:
+-- the "fixed" accents (PrimaryFixed etc., for surfaces that must not flip
+-- with the mode) and SurfaceTint.
+local function buildScheme(p, isDark: boolean)
+	local scheme = buildBaseScheme(p, isDark)
+	for _, name in { "Primary", "Secondary", "Tertiary" } do
+		local palette = p[name]
+		scheme[name .. "Fixed"] = palette:Tone(90)
+		scheme[name .. "FixedDim"] = palette:Tone(80)
+		scheme["On" .. name .. "Fixed"] = palette:Tone(10)
+		scheme["On" .. name .. "FixedVariant"] = palette:Tone(30)
+	end
+	scheme.SurfaceTint = scheme.Primary
+	return scheme
 end
 
 -- Roles whose "On" color (text/icons drawn on top) is recomputed for
@@ -9137,6 +16426,7 @@ local Typography = {}
 
 local REGULAR = Font.fromEnum(Enum.Font.Gotham)
 local MEDIUM = Font.fromEnum(Enum.Font.GothamMedium)
+local BOLD = Font.fromEnum(Enum.Font.GothamBold)
 
 -- size = TextSize (px), lineHeight = TextSize multiplier Roblox understands (LineHeight prop, 0-2 scale-ish "relative")
 local SCALE = {
@@ -9161,11 +16451,23 @@ local SCALE = {
 	LabelSmall = { size = 11, lineHeight = 1.45, font = MEDIUM },
 }
 
+-- M3 Expressive "emphasized" styles: the same scale one weight step up
+-- (medium for display / headline / title large / body, bold for the rest),
+-- for selected items, primary actions and editorial headlines.
+-- Named "<Role>Emphasized", e.g. "LabelLargeEmphasized".
+local EMPHASIZED_BOLD = { TitleMedium = true, TitleSmall = true, LabelLarge = true, LabelMedium = true, LabelSmall = true }
+for _, role in { "DisplayLarge", "DisplayMedium", "DisplaySmall", "HeadlineLarge", "HeadlineMedium", "HeadlineSmall",
+	"TitleLarge", "TitleMedium", "TitleSmall", "BodyLarge", "BodyMedium", "BodySmall", "LabelLarge", "LabelMedium", "LabelSmall" } do
+	local base = SCALE[role]
+	SCALE[role .. "Emphasized"] = { size = base.size, lineHeight = base.lineHeight, font = EMPHASIZED_BOLD[role] and BOLD or MEDIUM }
+end
+
 Typography.Scale = SCALE
 
 -- Applies a type-scale role onto a TextLabel/TextButton/TextBox.
-function Typography.Apply(textObject: TextLabel | TextButton | TextBox, role: string)
-	local style = SCALE[role]
+-- `emphasized` picks the role's emphasized style (same as "<Role>Emphasized").
+function Typography.Apply(textObject: TextLabel | TextButton | TextBox, role: string, emphasized: boolean?)
+	local style = SCALE[if emphasized and not string.find(role, "Emphasized$") then role .. "Emphasized" else role]
 	assert(style, `Unknown typography role "{role}"`)
 	textObject.FontFace = style.font
 	textObject.TextSize = style.size
@@ -16465,6 +23767,26 @@ MD3.TopAppBar = require(script.Components.TopAppBar)
 MD3.NavigationBar = require(script.Components.NavigationBar)
 MD3.ProgressIndicator = require(script.Components.ProgressIndicator)
 MD3.Divider = require(script.Components.Divider)
+-- (added for parity with m3.material.io / material-components, incl. M3 Expressive)
+MD3.Badge = require(script.Components.Badge)
+MD3.Tooltip = require(script.Components.Tooltip)
+MD3.Menu = require(script.Components.Menu)
+MD3.List = require(script.Components.List)
+MD3.Tabs = require(script.Components.Tabs)
+MD3.SegmentedButton = require(script.Components.SegmentedButton)
+MD3.ButtonGroup = require(script.Components.ButtonGroup)
+MD3.SplitButton = require(script.Components.SplitButton)
+MD3.FABMenu = require(script.Components.FABMenu)
+MD3.Toolbar = require(script.Components.Toolbar)
+MD3.LoadingIndicator = require(script.Components.LoadingIndicator)
+MD3.NavigationRail = require(script.Components.NavigationRail)
+MD3.NavigationDrawer = require(script.Components.NavigationDrawer)
+MD3.BottomSheet = require(script.Components.BottomSheet)
+MD3.SideSheet = require(script.Components.SideSheet)
+MD3.Search = require(script.Components.Search)
+MD3.DatePicker = require(script.Components.DatePicker)
+MD3.TimePicker = require(script.Components.TimePicker)
+MD3.Carousel = require(script.Components.Carousel)
 
 -- Executor layer
 MD3.Env = require(script.Executor.Env)
