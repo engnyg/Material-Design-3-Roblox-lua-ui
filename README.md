@@ -1,5 +1,7 @@
 # MD3 — Roblox Luau 版 Material Design 3 UI 庫
 
+**說明網站**：[engnyg.github.io/Material-Design-3-Roblox-lua-ui](https://engnyg.github.io/Material-Design-3-Roblox-lua-ui/)（每個元件的外觀預覽、參數與程式碼；原始檔在 [`docs/index.html`](docs/index.html)）
+
 一個從零打造的 Material Design 3（M3）UI 庫，純 Luau 撰寫、不依賴任何外部套件或圖片素材。**主要給 Roblox 腳本執行器（executor）使用**：一行 `loadstring` 載入後，就能用 `CreateWindow → Tab → Section → AddToggle / AddSlider …` 的方式快速組出 M3 風格的腳本介面；底層的 36 個 M3 元件也能在 executor 裡單獨使用（見下方「單獨使用元件」）。
 
 ## Executor 快速開始
