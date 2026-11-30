@@ -933,22 +933,13 @@ function Window.new(props)
 	themer:Bind(pages, { BackgroundColor3 = "SurfaceContainerLow" })
 	self._pages = pages
 
+	-- Keep the pill on the selected tab when the list scrolls or the window
+	-- is resized / rescaled.
 	self._maid:GiveTask(navList:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
-		if self._currentActiveBtn and self._currentActiveBtn:IsDescendantOf(game) and self._navPill and self._body then
-			local relX = self._currentActiveBtn.AbsolutePosition.X - self._body.AbsolutePosition.X
-			local relY = self._currentActiveBtn.AbsolutePosition.Y - self._body.AbsolutePosition.Y
-			self._navPill.Position = UDim2.fromOffset(relX, relY)
-			self._navPill.Size = UDim2.fromOffset(self._currentActiveBtn.AbsoluteSize.X, self._currentActiveBtn.AbsoluteSize.Y)
-		end
+		self:_placeNavPill()
 	end))
-
 	self._maid:GiveTask(body:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-		if self._currentActiveBtn and self._currentActiveBtn:IsDescendantOf(game) and self._navPill and self._body then
-			local relX = self._currentActiveBtn.AbsolutePosition.X - self._body.AbsolutePosition.X
-			local relY = self._currentActiveBtn.AbsolutePosition.Y - self._body.AbsolutePosition.Y
-			self._navPill.Position = UDim2.fromOffset(relX, relY)
-			self._navPill.Size = UDim2.fromOffset(self._currentActiveBtn.AbsoluteSize.X, self._currentActiveBtn.AbsoluteSize.Y)
-		end
+		self:_placeNavPill()
 	end))
 
 	--== Resize handle (bottom-right corner) ==--
@@ -1183,16 +1174,51 @@ end
 
 --== Tabs ==--
 
+-- The UIScale factor `gui`'s children are drawn at (its own and its
+-- ancestors' UIScales): screen pixels / this = offsets inside `gui`.
+local function drawScale(gui: Instance): number
+	local scale = 1
+	local node = gui
+	while node do
+		local uiScale = node:FindFirstChildOfClass("UIScale")
+		if uiScale then
+			scale *= uiScale.Scale
+		end
+		node = node.Parent
+	end
+	return math.max(scale, 0.001)
+end
+
+-- Where the nav pill must be to cover `button`, in the body's own units.
+-- The button lives in the nav list and the pill in the body, so this goes
+-- through screen positions, which the window's UIScale shrinks on phones:
+-- divide it back out, or the pill lands short of the tab and too small.
+function Window:_navPillTarget(button: GuiObject): (UDim2, UDim2)
+	local scale = drawScale(self._body)
+	local rel = (button.AbsolutePosition - self._body.AbsolutePosition) / scale
+	local size = button.AbsoluteSize / scale
+	return UDim2.fromOffset(rel.X, rel.Y), UDim2.fromOffset(size.X, size.Y)
+end
+
+-- Snap the pill onto the selected tab (no animation).
+function Window:_placeNavPill()
+	local button = self._currentActiveBtn
+	if not (button and button:IsDescendantOf(game) and self._navPill and self._body) then
+		return
+	end
+	if self._pillTween then
+		self._pillTween:Cancel()
+		self._pillTween = nil
+	end
+	self._navPill.Position, self._navPill.Size = self:_navPillTarget(button)
+end
+
 function Window:_slideToTab(tab, instant)
 	if not (tab and tab._button and self._navPill and self._body) then
 		return
 	end
 	self._currentActiveBtn = tab._button
-	local btn = tab._button
-	local relX = btn.AbsolutePosition.X - self._body.AbsolutePosition.X
-	local relY = btn.AbsolutePosition.Y - self._body.AbsolutePosition.Y
-	local targetPos = UDim2.fromOffset(relX, relY)
-	local targetSize = UDim2.fromOffset(btn.AbsoluteSize.X, btn.AbsoluteSize.Y)
+	local targetPos, targetSize = self:_navPillTarget(tab._button)
 
 	if self._pillTween then
 		self._pillTween:Cancel()

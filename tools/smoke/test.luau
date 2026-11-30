@@ -1018,6 +1018,24 @@ check(picker.Value:ToHex() == "00ff00", "ColorPicker hex input failed")
 local label = other:AddLabel("hello")
 label:Set("world")
 check(label.Instance.Text == "world", "Label:Set failed")
+
+do -- The nav pill covers the selected tab on a scaled-down (phone) window too:
+	-- screen positions are divided by the window's UIScale.
+	local body, button = Window._body, other._button
+	local scale, oldScale = Window._uiScale, Window._uiScale.Scale
+	local oldBody, oldPos, oldSize = body.AbsolutePosition, button.AbsolutePosition, button.AbsoluteSize
+	scale.Scale = 0.5
+	body.AbsolutePosition = Vector2.new(100, 100)
+	button.AbsolutePosition = Vector2.new(130, 160) -- 60 x 120 inside the body, unscaled
+	button.AbsoluteSize = Vector2.new(85, 20) -- 170 x 40 unscaled
+	Window:_slideToTab(other, true)
+	local pill = Window._navPill
+	check(pill.Position.X.Offset == 60 and pill.Position.Y.Offset == 120, "nav pill position ignores the window's UIScale")
+	check(pill.Size.X.Offset == 170 and pill.Size.Y.Offset == 40, "nav pill size ignores the window's UIScale")
+	scale.Scale = oldScale
+	body.AbsolutePosition, button.AbsolutePosition, button.AbsoluteSize = oldBody, oldPos, oldSize
+	Window:_slideToTab(Window.SelectedTab, true)
+end
 other:AddParagraph({ Title = "About", Content = "text" })
 other:AddDivider()
 
