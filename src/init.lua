@@ -80,6 +80,7 @@ MD3.Search = require(script.Components.Search)
 MD3.DatePicker = require(script.Components.DatePicker)
 MD3.TimePicker = require(script.Components.TimePicker)
 MD3.Carousel = require(script.Components.Carousel)
+MD3.ColorPicker = require(script.Components.ColorPicker)
 
 -- Executor layer
 MD3.Env = require(script.Executor.Env)

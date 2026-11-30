@@ -297,6 +297,18 @@ sheetButton.Activated:Connect(function()
 end)
 
 MD3.LoadingIndicator.new({ Contained = true, Parent = more.Instance })
+local wavy = MD3.ProgressIndicator.Linear({ Wavy = true, Value = 0.6, Parent = more.Instance })
+MD3.ProgressIndicator.Circular({ Wavy = true, Indeterminate = true, Parent = more.Instance })
+
+local colorDialog = MD3.ColorPicker.new({ Variant = "Dialog", Title = "Theme color", Value = theme.Seed, Swatches = true, Parent = screenGui })
+colorDialog.Confirmed:Connect(function(color)
+	theme:SetSeedColor(color)
+	wavy:SetValue(math.random())
+end)
+local colorButton = MD3.Button.new({ Text = "Theme color", Variant = "Tonal", Parent = more.Instance })
+colorButton.Activated:Connect(function()
+	colorDialog:Show()
+end)
 
 MD3.FABMenu.new({
 	Icon = "add",

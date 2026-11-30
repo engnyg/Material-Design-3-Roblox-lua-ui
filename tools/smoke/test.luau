@@ -78,7 +78,7 @@ for _, name in {
 	"ProgressIndicator", "Divider",
 	"Badge", "Tooltip", "Menu", "List", "Tabs", "SegmentedButton", "ButtonGroup", "SplitButton",
 	"FABMenu", "Toolbar", "LoadingIndicator", "NavigationRail", "NavigationDrawer", "BottomSheet",
-	"SideSheet", "Search", "DatePicker", "TimePicker", "Carousel",
+	"SideSheet", "Search", "DatePicker", "TimePicker", "Carousel", "ColorPicker",
 } do
 	check(MD3[name] ~= nil, `MD3.{name} missing from bundle`)
 end
@@ -533,6 +533,97 @@ do -- Carousel
 	local strip = MD3.Carousel.new({ Layout = "Uncontained", Items = { { Image = "rbxassetid://1" } }, Parent = screen })
 	check(strip._entries[1].Image.Size.X.Offset == 180, "uncontained items keep their width")
 	strip:Destroy()
+end
+
+
+do -- Wavy progress indicators (M3 Expressive)
+	local heartbeat = game:GetService("RunService").Heartbeat
+	local function strokes(indicator)
+		local visible = 0
+		for _, child in indicator.Instance:GetChildren() do
+			if child.Name == "Stroke" and child.Visible then
+				visible += 1
+			end
+		end
+		return visible
+	end
+	local linear = MD3.ProgressIndicator.Linear({ Wavy = true, Value = 0.5, Parent = screen })
+	check(linear.Instance.Size.Y.Offset == 10, "wavy linear: thickness 4 + 2 x amplitude 3")
+	-- 100 px wide in the mock: a wave over 0-50, a gap, the track, the stop dot.
+	check(strokes(linear) > 5, "the wave should be drawn from several segments")
+	local before = {}
+	for _, child in linear.Instance:GetChildren() do
+		if child.Name == "Stroke" then
+			before[child] = child.Position
+		end
+	end
+	heartbeat:Fire(1 / 60)
+	local moved = false
+	for child, position in before do
+		if child.Position ~= position then
+			moved = true
+		end
+	end
+	check(moved, "the wave should travel every frame")
+	linear:SetValue(1, true)
+	check(linear:GetValue() == 1, "wavy SetValue")
+	linear:SetValue(0, true)
+	check(strokes(linear) == 2, "at 0% only the full track and its stop dot are left")
+	linear:SetIndeterminate(true)
+	heartbeat:Fire(0.5)
+	check(strokes(linear) >= 2, "indeterminate wavy linear sweeps a wave")
+	linear:Destroy()
+
+	local circular = MD3.ProgressIndicator.Circular({ Wavy = true, Value = 0.3, Parent = screen })
+	check(circular.Instance.Size == UDim2.fromOffset(48, 48), "wavy circular is 48 px")
+	check(strokes(circular) > 10, "the wavy ring should be drawn")
+	local spinner = MD3.ProgressIndicator.Circular({ Wavy = true, Indeterminate = true, Thickness = 8, Parent = screen })
+	check(spinner.Instance.Size == UDim2.fromOffset(52, 52), "thick wavy circular is 52 px")
+	heartbeat:Fire(0.3)
+	check(strokes(spinner) > 3, "indeterminate wavy circular spins an arc")
+	circular:Destroy()
+	spinner:Destroy()
+
+	-- Flat indicators are unchanged.
+	check(MD3.ProgressIndicator.Linear({ Value = 0.5 }).Instance.Name == "MD3LinearProgress", "flat linear unchanged")
+end
+
+do -- Color picker
+	local changed = nil
+	local picker = MD3.ColorPicker.new({ Value = Color3.fromHex("#FF0000"), Transparency = 0.25, Swatches = true, Parent = screen })
+	picker.Changed:Connect(function(color, transparency) changed = { color, transparency } end)
+	check(picker._hex.Text == "#FF0000", "hex field shows the color")
+	check(picker._alphaBar ~= nil and picker._rgb.Text:find("Opacity 75%%") ~= nil, "opacity bar and readout")
+	check(#picker._swatches == #MD3.ColorPicker.DefaultSwatches, "default swatches")
+
+	-- Drag on the square: the mock square is 100 x 40 at (0, 0).
+	picker._sv.InputBegan:Fire({ UserInputType = Enum.UserInputType.MouseButton1, Position = Vector3.new(100, 0, 0) })
+	local h, s, v = picker.Value:ToHSV()
+	check(changed and math.abs(s - 1) < 1e-6 and math.abs(v - 1) < 1e-6 and h == 0, "top-right of the square: full saturation and value")
+	game:GetService("UserInputService").InputEnded:Fire({ UserInputType = Enum.UserInputType.MouseButton1, Position = Vector3.new(0, 0, 0) })
+
+	picker._hex.Text = "00ff00"
+	picker._hex.FocusLost:Fire(true)
+	check(picker.Value == Color3.fromHex("#00FF00") and changed[1] == picker.Value, "typing a hex sets the color")
+	picker._swatches[6].Button.Activated:Fire()
+	check(picker.Value:ToHex() == "2196f3" and picker._swatches[6].Ring.Thickness == 3, "a swatch sets the color and shows as selected")
+	picker:SetValue("#123456", 0.5)
+	check(picker.Value:ToHex() == "123456" and picker.Transparency == 0.5, "SetValue with hex and transparency")
+	picker:Destroy()
+
+	local dialog = MD3.ColorPicker.new({ Variant = "Dialog", Value = Color3.new(1, 1, 1), Parent = screen })
+	dialog:Show()
+	check(dialog.IsOpen and dialog.Instance.Visible, "color picker dialog opens")
+	dialog:SetValue(Color3.new(0, 0, 0))
+	dialog._buttons[1].Instance.Activated:Fire() -- Cancel
+	check(not dialog.IsOpen and dialog.Value == Color3.new(1, 1, 1), "Cancel restores the color it opened with")
+	local confirmed = nil
+	dialog.Confirmed:Connect(function(color) confirmed = color end)
+	dialog:Show()
+	dialog:SetValue(Color3.new(0, 0, 0))
+	dialog._buttons[2].Instance.Activated:Fire() -- OK
+	check(confirmed == Color3.new(0, 0, 0) and not dialog.IsOpen, "OK confirms")
+	dialog:Destroy()
 end
 
 -- Live theming with everything above still alive

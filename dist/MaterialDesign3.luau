@@ -1925,6 +1925,591 @@ end
 return Chip
 end
 
+-- Components/ColorPicker.lua
+loaders[newNode("ColorPicker", N_Components)] = function(script, require)
+--[[
+	Color picker. M3 has no color picker component, so this one is built
+	from M3 parts: a saturation / value square, a hue bar, an optional
+	opacity bar, a preview + hex field, and optional swatches. Use it inline
+	or as a dialog (Cancel restores the color it opened with).
+
+	local picker = MD3.ColorPicker.new({
+		Value = Color3.fromHex("#6750A4"),
+		Transparency = 0,             -- given: adds the opacity bar
+		Swatches = true,              -- or a list of Color3 / hex strings
+		Parent = frame,
+	})
+	picker.Changed:Connect(function(color, transparency) end)
+
+	local dialog = MD3.ColorPicker.new({ Variant = "Dialog", Title = "Accent color", Parent = screenGui })
+	dialog.Confirmed:Connect(function(color, transparency) end)
+	dialog:Show()
+]]
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+
+local Root = script.Parent.Parent
+local Create = require(Root.Util.Create)
+local Maid = require(Root.Util.Maid)
+local Signal = require(Root.Util.Signal)
+local Theme = require(Root.Core.Theme)
+local Typography = require(Root.Core.Typography)
+local Shape = require(Root.Core.Shape)
+local Motion = require(Root.Core.Motion)
+local Elevation = require(Root.Core.Elevation)
+local Common = require(script.Parent.Common)
+local Button = require(script.Parent.Button)
+
+local ColorPicker = {}
+ColorPicker.__index = ColorPicker
+
+local AREA_HEIGHT = 160
+local BAR = 16
+local SWATCH = 28
+
+-- Material palette 500s, plus black and white.
+ColorPicker.DefaultSwatches = {
+	"#F44336", "#E91E63", "#9C27B0", "#673AB7", "#3F51B5", "#2196F3", "#03A9F4", "#00BCD4",
+	"#009688", "#4CAF50", "#8BC34A", "#CDDC39", "#FFEB3B", "#FFC107", "#FF9800", "#FF5722",
+	"#795548", "#9E9E9E", "#607D8B", "#000000", "#FFFFFF",
+}
+
+local function toColor(value): Color3?
+	if typeof(value) == "Color3" then
+		return value
+	elseif type(value) == "string" then
+		local ok, color = pcall(Color3.fromHex, (value:gsub("[^%x]", "")))
+		if ok then
+			return color
+		end
+	end
+	return nil
+end
+
+function ColorPicker.new(props)
+	props = props or {}
+	local self = setmetatable({}, ColorPicker)
+	self._maid = Maid.new()
+	self._theme = props.Theme or Theme.Default()
+	self._dialog = props.Variant == "Dialog"
+	self._alpha = props.Transparency ~= nil or props.Alpha == true
+	self.Value = toColor(props.Value or props.Default) or Color3.new(1, 1, 1)
+	self.Transparency = if self._alpha then math.clamp(props.Transparency or 0, 0, 1) else 0
+	self._hue, self._sat, self._val = self.Value:ToHSV()
+	self._buttons = {}
+	self._swatches = {}
+	self.IsOpen = false
+	self.Changed = Signal.new()
+	self.Confirmed = Signal.new()
+	self.Dismissed = Signal.new()
+
+	local holder -- what the picker's rows go in
+	if self._dialog then
+		local root = Create("Frame") {
+			Name = props.Name or "MD3ColorPickerDialog",
+			BackgroundTransparency = 1,
+			Size = UDim2.fromScale(1, 1),
+			Visible = false,
+			ZIndex = props.ZIndex or 900,
+		}
+		self.Instance = root
+		self._scrim = Common.Scrim(root, root.ZIndex, function()
+			self:_cancel()
+		end, self._maid)
+		local card = Create("TextButton") { -- catches taps so they don't reach the scrim
+			Name = "Card",
+			AutoButtonColor = false,
+			Text = "",
+			BorderSizePixel = 0,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(props.Width or 328, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			ZIndex = root.ZIndex + 1,
+			Parent = root,
+		}
+		Shape.Corner(Shape.ExtraLarge, card)
+		Create("UIPadding") {
+			PaddingTop = UDim.new(0, 24),
+			PaddingBottom = UDim.new(0, 16),
+			PaddingLeft = UDim.new(0, 24),
+			PaddingRight = UDim.new(0, 24),
+			Parent = card,
+		}
+		Create("UIListLayout") { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 16), Parent = card }
+		self._card = card
+		self._title = Create("TextLabel") {
+			Name = "Title",
+			BackgroundTransparency = 1,
+			Size = UDim2.new(1, 0, 0, 32),
+			Text = props.Title or "Choose a color",
+			TextXAlignment = Enum.TextXAlignment.Left,
+			LayoutOrder = 1,
+			ZIndex = card.ZIndex,
+			Parent = card,
+		}
+		Typography.Apply(self._title, "HeadlineSmall")
+		holder = Create("Frame") {
+			Name = "Picker",
+			BackgroundTransparency = 1,
+			Size = UDim2.new(1, 0, 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			LayoutOrder = 2,
+			ZIndex = card.ZIndex,
+			Parent = card,
+		}
+		local actions = Create("Frame") {
+			Name = "Actions",
+			BackgroundTransparency = 1,
+			Size = UDim2.new(1, 0, 0, 40),
+			LayoutOrder = 3,
+			ZIndex = card.ZIndex,
+			Parent = card,
+		}
+		Create("UIListLayout") {
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			FillDirection = Enum.FillDirection.Horizontal,
+			HorizontalAlignment = Enum.HorizontalAlignment.Right,
+			Padding = UDim.new(0, 8),
+			Parent = actions,
+		}
+		local cancel = Button.new({ Text = props.CancelText or "Cancel", Variant = "Text", Theme = self._theme, LayoutOrder = 1, Parent = actions })
+		local ok = Button.new({ Text = props.ConfirmText or "OK", Variant = "Text", Theme = self._theme, LayoutOrder = 2, Parent = actions })
+		self._buttons = { cancel, ok }
+		cancel.Activated:Connect(function()
+			self:_cancel()
+		end)
+		ok.Activated:Connect(function()
+			self.Confirmed:Fire(self.Value, self.Transparency)
+			self:Hide()
+		end)
+	else
+		holder = Create("Frame") {
+			Name = props.Name or "MD3ColorPicker",
+			BackgroundTransparency = 1,
+			Size = props.Size or UDim2.new(1, 0, 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			LayoutOrder = props.LayoutOrder or 0,
+		}
+		self.Instance = holder
+	end
+	Create("UIListLayout") { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 12), Parent = holder }
+	self:_build(holder, props)
+
+	self:_paint()
+	self._maid:GiveTask(self._theme.Changed:Connect(function()
+		self:_paint()
+	end))
+	self._maid:GiveTask(self.Instance)
+	if props.Parent then
+		self.Instance.Parent = props.Parent
+	end
+	return self
+end
+
+function ColorPicker:_build(holder: Frame, props)
+	local z = holder.ZIndex
+
+	-- Saturation (x) / value (y) square: the hue, a white -> clear gradient
+	-- left to right, then a clear -> black one top to bottom. Hue bar beside.
+	local area = Create("Frame") {
+		Name = "Area",
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, props.Height or AREA_HEIGHT),
+		LayoutOrder = 1,
+		Parent = holder,
+	}
+	local sv = Create("TextButton") {
+		Name = "SaturationValue",
+		AutoButtonColor = false,
+		Text = "",
+		BorderSizePixel = 0,
+		Size = UDim2.new(1, -(BAR + 12), 1, 0),
+		ZIndex = z,
+		Parent = area,
+	}
+	Shape.Corner(Shape.Medium, sv)
+	for i, spec in { { Color3.new(1, 1, 1), 0, { 0, 1 } }, { Color3.new(0, 0, 0), 90, { 1, 0 } } } do
+		local layer = Create("Frame") {
+			Name = if i == 1 then "Saturation" else "Value",
+			BackgroundColor3 = spec[1],
+			BorderSizePixel = 0,
+			Size = UDim2.fromScale(1, 1),
+			ZIndex = z,
+			[1] = Create("UIGradient") {
+				Rotation = spec[2],
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, spec[3][1]),
+					NumberSequenceKeypoint.new(1, spec[3][2]),
+				}),
+			},
+			Parent = sv,
+		}
+		Shape.Corner(Shape.Medium, layer)
+	end
+	self._svCursor = Create("Frame") {
+		Name = "Cursor",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Size = UDim2.fromOffset(16, 16),
+		BorderSizePixel = 0,
+		ZIndex = z + 2,
+		[1] = Create("UICorner") { CornerRadius = UDim.new(1, 0) },
+		[2] = Create("UIStroke") { Color = Color3.new(1, 1, 1), Thickness = 2 },
+		Parent = sv,
+	}
+	self._sv = sv
+
+	local hueKeypoints = {}
+	for i = 0, 6 do
+		table.insert(hueKeypoints, ColorSequenceKeypoint.new(i / 6, Color3.fromHSV((i / 6) % 1, 1, 1)))
+	end
+	local hue = Create("TextButton") {
+		Name = "Hue",
+		AutoButtonColor = false,
+		Text = "",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.fromScale(1, 0),
+		Size = UDim2.new(0, BAR, 1, 0),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BorderSizePixel = 0,
+		ZIndex = z,
+		[1] = Create("UIGradient") { Rotation = 90, Color = ColorSequence.new(hueKeypoints) },
+		Parent = area,
+	}
+	Shape.Corner(Shape.Full, hue)
+	self._hueCursor = Create("Frame") {
+		Name = "Cursor",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Size = UDim2.new(1, 6, 0, 6),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BorderSizePixel = 0,
+		ZIndex = z + 2,
+		[1] = Create("UICorner") { CornerRadius = UDim.new(1, 0) },
+		Parent = hue,
+	}
+	self._hueStroke = Create("UIStroke") { Thickness = 1, Parent = self._hueCursor }
+	self._hueBar = hue
+
+	-- Opacity: the color fading in over a neutral track.
+	if self._alpha then
+		local bar = Create("TextButton") {
+			Name = "Opacity",
+			AutoButtonColor = false,
+			Text = "",
+			Size = UDim2.new(1, 0, 0, BAR),
+			BorderSizePixel = 0,
+			LayoutOrder = 2,
+			ZIndex = z,
+			Parent = holder,
+		}
+		Shape.Corner(Shape.Full, bar)
+		self._alphaFill = Create("Frame") {
+			Name = "Fill",
+			BorderSizePixel = 0,
+			Size = UDim2.fromScale(1, 1),
+			ZIndex = z,
+			[1] = Create("UIGradient") {
+				Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0) }),
+			},
+			Parent = bar,
+		}
+		Shape.Corner(Shape.Full, self._alphaFill)
+		self._alphaCursor = Create("Frame") {
+			Name = "Cursor",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Size = UDim2.fromOffset(6, BAR + 6),
+			BackgroundColor3 = Color3.new(1, 1, 1),
+			BorderSizePixel = 0,
+			ZIndex = z + 2,
+			[1] = Create("UICorner") { CornerRadius = UDim.new(1, 0) },
+			Parent = bar,
+		}
+		self._alphaStroke = Create("UIStroke") { Thickness = 1, Parent = self._alphaCursor }
+		self._alphaBar = bar
+	end
+
+	-- Preview, hex field, RGB readout.
+	local info = Create("Frame") {
+		Name = "Info",
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, 40),
+		LayoutOrder = 3,
+		Parent = holder,
+	}
+	Create("UIListLayout") {
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		FillDirection = Enum.FillDirection.Horizontal,
+		VerticalAlignment = Enum.VerticalAlignment.Center,
+		Padding = UDim.new(0, 12),
+		Parent = info,
+	}
+	self._preview = Create("Frame") {
+		Name = "Preview",
+		BorderSizePixel = 0,
+		Size = UDim2.fromOffset(40, 40),
+		LayoutOrder = 1,
+		ZIndex = z,
+		Parent = info,
+	}
+	Shape.Corner(Shape.Medium, self._preview)
+	self._previewStroke = Create("UIStroke") { ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Thickness = 1, Parent = self._preview }
+	local hex = Create("TextBox") {
+		Name = "Hex",
+		BorderSizePixel = 0,
+		ClearTextOnFocus = false,
+		Size = UDim2.fromOffset(112, 40),
+		TextXAlignment = Enum.TextXAlignment.Left,
+		LayoutOrder = 2,
+		ZIndex = z,
+		Parent = info,
+	}
+	Shape.Corner(Shape.ExtraSmall, hex)
+	Create("UIPadding") { PaddingLeft = UDim.new(0, 12), Parent = hex }
+	Typography.Apply(hex, "BodyLarge")
+	self._hexStroke = Create("UIStroke") { ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Thickness = 1, Parent = hex }
+	self._hex = hex
+	self._rgb = Create("TextLabel") {
+		Name = "RGB",
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, -(40 + 112 + 24), 1, 0),
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextWrapped = true,
+		LayoutOrder = 3,
+		ZIndex = z,
+		Parent = info,
+	}
+	Typography.Apply(self._rgb, "BodySmall")
+
+	-- Swatches
+	local swatches = props.Swatches
+	if swatches == true then
+		swatches = ColorPicker.DefaultSwatches
+	end
+	if type(swatches) == "table" and #swatches > 0 then
+		local grid = Create("Frame") {
+			Name = "Swatches",
+			BackgroundTransparency = 1,
+			Size = UDim2.new(1, 0, 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			LayoutOrder = 4,
+			Parent = holder,
+		}
+		Create("UIGridLayout") {
+			CellSize = UDim2.fromOffset(SWATCH, SWATCH),
+			CellPadding = UDim2.fromOffset(8, 8),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			Parent = grid,
+		}
+		for i, value in swatches do
+			local color = toColor(value)
+			if color then
+				local swatch = Create("TextButton") {
+					Name = "Swatch" .. i,
+					AutoButtonColor = false,
+					Text = "",
+					BorderSizePixel = 0,
+					BackgroundColor3 = color,
+					LayoutOrder = i,
+					ZIndex = z,
+					Parent = grid,
+				}
+				Shape.Corner(Shape.Full, swatch)
+				local ring = Create("UIStroke") { ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Thickness = 1, Parent = swatch }
+				table.insert(self._swatches, { Button = swatch, Color = color, Ring = ring })
+				self._maid:GiveTask(swatch.Activated:Connect(function()
+					self:_set(color, nil, true)
+				end))
+			end
+		end
+	end
+
+	self:_bindInput()
+end
+
+function ColorPicker:_bindInput()
+	local dragging = nil
+	local function update(input)
+		local position = input.Position
+		if dragging == "sv" then
+			local pos, size = self._sv.AbsolutePosition, self._sv.AbsoluteSize
+			self._sat = math.clamp((position.X - pos.X) / math.max(size.X, 1), 0, 1)
+			self._val = 1 - math.clamp((position.Y - pos.Y) / math.max(size.Y, 1), 0, 1)
+		elseif dragging == "hue" then
+			local pos, size = self._hueBar.AbsolutePosition, self._hueBar.AbsoluteSize
+			self._hue = math.clamp((position.Y - pos.Y) / math.max(size.Y, 1), 0, 0.999)
+		elseif dragging == "alpha" then
+			local pos, size = self._alphaBar.AbsolutePosition, self._alphaBar.AbsoluteSize
+			self.Transparency = 1 - math.clamp((position.X - pos.X) / math.max(size.X, 1), 0, 1)
+		end
+		self.Value = Color3.fromHSV(self._hue, self._sat, self._val)
+		self:_paint()
+		self.Changed:Fire(self.Value, self.Transparency)
+	end
+	local function start(name)
+		return function(input)
+			if Common.IsPress(input) then
+				dragging = name
+				update(input)
+			end
+		end
+	end
+	self._maid:GiveTask(self._sv.InputBegan:Connect(start("sv")))
+	self._maid:GiveTask(self._hueBar.InputBegan:Connect(start("hue")))
+	if self._alphaBar then
+		self._maid:GiveTask(self._alphaBar.InputBegan:Connect(start("alpha")))
+	end
+	self._maid:GiveTask(UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			update(input)
+		end
+	end))
+	self._maid:GiveTask(UserInputService.InputEnded:Connect(function(input)
+		if Common.IsPress(input) then
+			dragging = nil
+		end
+	end))
+	self._maid:GiveTask(self._hex.FocusLost:Connect(function()
+		local color = toColor(self._hex.Text)
+		if color then
+			self:_set(color, nil, true)
+		else
+			self:_paint()
+		end
+	end))
+end
+
+-- Sets the color (and transparency); `notify` fires Changed.
+function ColorPicker:_set(color: Color3, transparency: number?, notify: boolean?)
+	self.Value = color
+	if transparency ~= nil and self._alpha then
+		self.Transparency = math.clamp(transparency, 0, 1)
+	end
+	-- Keep the hue for greys, which have none of their own.
+	local h, s, v = color:ToHSV()
+	if s > 0 then
+		self._hue = h
+	end
+	self._sat, self._val = s, v
+	self:_paint()
+	if notify then
+		self.Changed:Fire(self.Value, self.Transparency)
+	end
+end
+
+function ColorPicker:_paint()
+	local c = self._theme.Colors
+	local color = self.Value
+	self._sv.BackgroundColor3 = Color3.fromHSV(self._hue, 1, 1)
+	self._svCursor.BackgroundColor3 = color
+	self._svCursor.Position = UDim2.fromScale(self._sat, 1 - self._val)
+	self._hueCursor.Position = UDim2.fromScale(0.5, self._hue)
+	self._hueStroke.Color = c.Outline
+	self._preview.BackgroundColor3 = color
+	self._preview.BackgroundTransparency = self.Transparency
+	self._previewStroke.Color = c.OutlineVariant
+	self._hex.Text = "#" .. string.upper(color:ToHex())
+	self._hex.BackgroundColor3 = c.SurfaceContainerHighest
+	self._hex.TextColor3 = c.OnSurface
+	self._hexStroke.Color = c.Outline
+	local text = string.format("RGB %d, %d, %d", math.round(color.R * 255), math.round(color.G * 255), math.round(color.B * 255))
+	if self._alpha then
+		self._alphaBar.BackgroundColor3 = c.OutlineVariant
+		self._alphaFill.BackgroundColor3 = color
+		self._alphaCursor.Position = UDim2.fromScale(1 - self.Transparency, 0.5)
+		self._alphaStroke.Color = c.Outline
+		text ..= string.format("\nOpacity %d%%", math.round((1 - self.Transparency) * 100))
+	end
+	self._rgb.Text = text
+	self._rgb.TextColor3 = c.OnSurfaceVariant
+	local hex = color:ToHex()
+	for _, swatch in self._swatches do
+		local selected = swatch.Color:ToHex() == hex
+		swatch.Ring.Color = if selected then c.OnSurface else c.OutlineVariant
+		swatch.Ring.Thickness = if selected then 3 else 1
+	end
+	if self._card then
+		self._card.BackgroundColor3 = c.SurfaceContainerHigh
+		self._title.TextColor3 = c.OnSurface
+		self._scrim.BackgroundColor3 = c.Scrim
+	end
+end
+
+-- Sets the color without firing Changed (a hex string works too).
+function ColorPicker:SetValue(color, transparency: number?)
+	local value = toColor(color)
+	if value then
+		self:_set(value, transparency, false)
+	end
+end
+
+function ColorPicker:GetValue(): (Color3, number)
+	return self.Value, self.Transparency
+end
+
+function ColorPicker:SetTransparency(transparency: number)
+	self:_set(self.Value, transparency, false)
+end
+
+-- Dialog variant: opens it; Cancel / a tap outside restores this color.
+function ColorPicker:Show()
+	if not self._dialog then
+		return
+	end
+	if not self.Instance.Parent then
+		warn("[MD3] ColorPicker dialog needs props.Parent")
+		return
+	end
+	self.IsOpen = true
+	self._opened = { self.Value, self.Transparency }
+	self.Instance.Visible = true
+	self._scrim.BackgroundTransparency = 1
+	TweenService:Create(self._scrim, Motion.Standard(Motion.Duration.Short3), { BackgroundTransparency = 0.68 }):Play()
+	Elevation.Apply(self._card, 3, self._theme.Colors.Shadow, Shape.ExtraLarge)
+end
+
+function ColorPicker:Hide()
+	if not self.IsOpen then
+		return
+	end
+	self.IsOpen = false
+	Elevation.Remove(self._card)
+	self.Instance.Visible = false
+	self.Dismissed:Fire()
+end
+
+function ColorPicker:_cancel()
+	if self._opened then
+		local color, transparency = self._opened[1], self._opened[2]
+		local changed = color ~= self.Value or transparency ~= self.Transparency
+		self:_set(color, transparency, changed)
+	end
+	self:Hide()
+end
+
+function ColorPicker:SetTheme(theme)
+	self._theme = theme
+	self:_paint()
+	for _, btn in self._buttons do
+		btn:SetTheme(theme)
+	end
+end
+
+function ColorPicker:Destroy()
+	if self._card then
+		Elevation.Remove(self._card)
+	end
+	for _, btn in self._buttons do
+		btn:Destroy()
+	end
+	self._maid:Destroy()
+	self.Changed:DisconnectAll()
+	self.Confirmed:DisconnectAll()
+	self.Dismissed:DisconnectAll()
+end
+
+return ColorPicker
+end
+
 -- Components/Common.lua
 loaders[newNode("Common", N_Components)] = function(script, require)
 -- Small helpers the components share: icons that are either a Material icon
@@ -5800,16 +6385,27 @@ loaders[newNode("ProgressIndicator", N_Components)] = function(script, require)
 	MD3.ProgressIndicator.Linear({ Indeterminate = true, Parent = frame })
 	MD3.ProgressIndicator.Circular({ Value = 0.4, Parent = frame })          -- determinate
 	MD3.ProgressIndicator.Circular({ Indeterminate = true, Parent = frame })
+
+	M3 Expressive wavy indicators: add Wavy = true to either. The active
+	part becomes a travelling wave, with a 4 px gap before the track and a
+	stop dot at its end (determinate). Optional: Thickness (4, or 8 for the
+	thick style), Amplitude, Wavelength, Speed (wavelengths per second).
+
+	MD3.ProgressIndicator.Linear({ Wavy = true, Value = 0.6, Parent = frame })
+	MD3.ProgressIndicator.Circular({ Wavy = true, Indeterminate = true, Parent = frame })
 ]]
 local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
 
 local Root = script.Parent.Parent
 local Create = require(Root.Util.Create)
 local Maid = require(Root.Util.Maid)
 local Theme = require(Root.Core.Theme)
 local Shape = require(Root.Core.Shape)
+local Common = require(script.Parent.Common)
 
 local ProgressIndicator = {}
+local WavyLinear, WavyCircular -- defined below
 
 --============================== Linear ==============================--
 
@@ -5818,6 +6414,9 @@ Linear.__index = Linear
 
 function ProgressIndicator.Linear(props)
 	props = props or {}
+	if props.Wavy then
+		return WavyLinear.new(props)
+	end
 	local self = setmetatable({}, Linear)
 	self._maid = Maid.new()
 	self._theme = props.Theme or Theme.Default()
@@ -5924,6 +6523,9 @@ end
 
 function ProgressIndicator.Circular(props)
 	props = props or {}
+	if props.Wavy then
+		return WavyCircular.new(props)
+	end
 	local self = setmetatable({}, Circular)
 	self._maid = Maid.new()
 	self._theme = props.Theme or Theme.Default()
@@ -6024,6 +6626,324 @@ function Circular:Destroy()
 	self._indeterminate = false
 	self._maid:Destroy()
 	self.Instance:Destroy()
+end
+
+--============================== Wavy (M3 Expressive) ==============================--
+
+local TAU = 2 * math.pi
+local GAP = 4 -- md.comp.progress-indicator.active-indicator-track-space
+local STEP = 4 -- px between samples of the wave
+
+-- Roblox can't stroke a path, so lines are a chain of short capsules:
+-- rotated frames with fully round corners, each spanning two sample points
+-- plus the line's thickness, so neighbours overlap into one smooth line
+-- with round caps. Frames are pooled and reused every frame.
+local Strokes = {}
+Strokes.__index = Strokes
+
+function Strokes.new(parent: GuiObject, thickness: number, zIndex: number)
+	return setmetatable({ _parent = parent, _thickness = thickness, _zIndex = zIndex, _pool = {}, _used = 0 }, Strokes)
+end
+
+function Strokes:Begin()
+	self._used = 0
+end
+
+-- A capsule whose cap centers are (x1, y1) and (x2, y2); equal points draw a dot.
+function Strokes:Segment(x1: number, y1: number, x2: number, y2: number, color: Color3)
+	self._used += 1
+	local segment = self._pool[self._used]
+	if not segment then
+		segment = Create("Frame") {
+			Name = "Stroke",
+			BorderSizePixel = 0,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			ZIndex = self._zIndex,
+			[1] = Create("UICorner") { CornerRadius = UDim.new(1, 0) },
+			Parent = self._parent,
+		}
+		self._pool[self._used] = segment
+	end
+	local dx, dy = x2 - x1, y2 - y1
+	local thickness = self._thickness
+	segment.Position = UDim2.fromOffset((x1 + x2) / 2, (y1 + y2) / 2)
+	segment.Size = UDim2.fromOffset(math.sqrt(dx * dx + dy * dy) + thickness, thickness)
+	segment.Rotation = math.deg(math.atan2(dy, dx))
+	segment.BackgroundColor3 = color
+	segment.Visible = true
+end
+
+-- A line through `points` ({ x1, y1, x2, y2, ... }).
+function Strokes:Polyline(points, color: Color3)
+	if #points == 2 then
+		self:Segment(points[1], points[2], points[1], points[2], color)
+		return
+	end
+	for i = 1, #points - 3, 2 do
+		self:Segment(points[i], points[i + 1], points[i + 2], points[i + 3], color)
+	end
+end
+
+-- Hides the pooled frames this frame didn't use.
+function Strokes:End()
+	for i = self._used + 1, #self._pool do
+		self._pool[i].Visible = false
+	end
+end
+
+-- M3 flattens the wave near 0% and 100%.
+local function ramp(progress: number): number
+	return math.clamp(progress / 0.1, 0, 1) * math.clamp((1 - progress) / 0.1, 0, 1)
+end
+
+local function smooth(x: number): number
+	return x * x * (3 - 2 * x)
+end
+
+-- Shared by both wavy indicators.
+local Wavy = {}
+Wavy.__index = Wavy
+
+function Wavy._init(self, props, defaults)
+	self._maid = Maid.new()
+	self._theme = props.Theme or Theme.Default()
+	self._thickness = props.Thickness or 4
+	self._amplitude = props.Amplitude or defaults.amplitude
+	self._wavelength = props.Wavelength or (if props.Indeterminate then defaults.indeterminateWavelength else defaults.wavelength)
+	self._speed = props.Speed or 1
+	self._value = math.clamp(props.Value or 0, 0, 1)
+	self._shown = self._value
+	self._indeterminate = props.Indeterminate == true
+	self._phase = 0
+	self._clock = 0
+end
+
+function Wavy._start(self, root: GuiObject, props)
+	self.Instance = root
+	self._track = Strokes.new(root, self._thickness, root.ZIndex + 1)
+	self._active = Strokes.new(root, self._thickness, root.ZIndex + 2)
+	self:_draw()
+	self._maid:GiveTask(root:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		self:_draw()
+	end))
+	self._maid:GiveTask(self._theme.Changed:Connect(function()
+		self:_draw()
+	end))
+	self._maid:GiveTask(RunService.Heartbeat:Connect(function(dt)
+		if root.Parent and root.Visible then
+			self._clock += dt
+			-- The wave travels forward; a new value is eased toward.
+			self._phase = (self._phase + dt * TAU * self._speed) % TAU
+			self._shown += (self._value - self._shown) * math.min(1, dt * 10)
+			self:_draw()
+		end
+	end))
+	if props.Parent then
+		root.Parent = props.Parent
+	end
+end
+
+-- Size in the indicator's own units (screen pixels / UIScale).
+function Wavy:_size(): (number, number)
+	local root = self.Instance
+	local scale = Common.EffectiveScale(root)
+	return root.AbsoluteSize.X / scale, root.AbsoluteSize.Y / scale
+end
+
+-- Determinate from now on (a value tweens unless `instant`).
+function Wavy:SetValue(value: number, instant: boolean?)
+	self._indeterminate = false
+	self._value = math.clamp(value, 0, 1)
+	if instant then
+		self._shown = self._value
+	end
+	self:_draw()
+end
+
+function Wavy:GetValue(): number
+	return self._value
+end
+
+function Wavy:SetIndeterminate(indeterminate: boolean)
+	self._indeterminate = indeterminate
+	self._clock = 0
+	self:_draw()
+end
+
+function Wavy:SetTheme(theme)
+	self._theme = theme
+	self:_draw()
+end
+
+function Wavy:Destroy()
+	self._maid:Destroy()
+	self.Instance:Destroy()
+end
+
+--== Wavy linear ==--
+
+WavyLinear = setmetatable({}, { __index = Wavy })
+WavyLinear.__index = WavyLinear
+
+-- md.comp.progress-indicator.linear.*
+local LINEAR = { amplitude = 3, wavelength = 40, indeterminateWavelength = 20 }
+local LINEAR_CYCLE = 1.8 -- s per indeterminate sweep
+
+function WavyLinear.new(props)
+	local self = setmetatable({}, WavyLinear)
+	Wavy._init(self, props, LINEAR)
+	-- md.comp.progress-indicator.linear.with-wave-height: thickness + both swings.
+	local height = self._thickness + 2 * self._amplitude
+	local root = Create("Frame") {
+		Name = props.Name or "MD3WavyLinearProgress",
+		BackgroundTransparency = 1,
+		Size = props.Size or UDim2.new(1, 0, 0, height),
+		LayoutOrder = props.LayoutOrder or 0,
+	}
+	Wavy._start(self, root, props)
+	return self
+end
+
+function WavyLinear:_draw()
+	local width, height = self:_size()
+	if width <= 0 then
+		return
+	end
+	local c = self._theme.Colors
+	local half = self._thickness / 2
+	local mid = height / 2
+	local track, active = self._track, self._active
+	track:Begin()
+	active:Begin()
+
+	-- The active part's extent, in px.
+	local from, to, amplitude
+	if self._indeterminate then
+		local u = (self._clock % LINEAR_CYCLE) / LINEAR_CYCLE
+		to = smooth(math.clamp(u * 1.5, 0, 1)) * width
+		from = smooth(math.clamp(u * 1.5 - 0.5, 0, 1)) * width
+		amplitude = self._amplitude
+	else
+		from, to = 0, self._shown * width
+		amplitude = self._amplitude * ramp(self._shown)
+	end
+
+	local hasActive = to - from >= half
+	-- Track before (indeterminate) and after the active part, GAP away.
+	local trackStart = if hasActive then to + GAP + half else half
+	if hasActive and from > 0 and from - GAP - half >= half then
+		track:Segment(half, mid, from - GAP - half, mid, c.SecondaryContainer)
+	end
+	if width - half >= trackStart then
+		track:Segment(trackStart, mid, width - half, mid, c.SecondaryContainer)
+		-- The stop dot marks where 100% is.
+		if not self._indeterminate then
+			active:Segment(width - half, mid, width - half, mid, c.Primary)
+		end
+	end
+
+	if hasActive then
+		local a, b = from + half, math.max(to - half, from + half)
+		local count = math.max(1, math.ceil((b - a) / STEP))
+		local points = table.create((count + 1) * 2)
+		local k = TAU / self._wavelength
+		for i = 0, count do
+			local x = a + (b - a) * i / count
+			table.insert(points, x)
+			table.insert(points, mid + amplitude * math.sin(k * x - self._phase))
+		end
+		active:Polyline(points, c.Primary)
+	end
+	track:End()
+	active:End()
+end
+
+--== Wavy circular ==--
+
+WavyCircular = setmetatable({}, { __index = Wavy })
+WavyCircular.__index = WavyCircular
+
+-- md.comp.progress-indicator.circular.*
+local CIRCULAR = { amplitude = 1.6, wavelength = 15, indeterminateWavelength = 15 }
+
+function WavyCircular.new(props)
+	local self = setmetatable({}, WavyCircular)
+	Wavy._init(self, props, CIRCULAR)
+	-- md.comp.progress-indicator.circular.with-wave-size
+	local diameter = props.Diameter or (if self._thickness >= 8 then 52 else 48)
+	local root = Create("Frame") {
+		Name = props.Name or "MD3WavyCircularProgress",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromOffset(diameter, diameter),
+		LayoutOrder = props.LayoutOrder or 0,
+	}
+	Wavy._start(self, root, props)
+	return self
+end
+
+-- Points along an arc (angles clockwise from 12 o'clock, radians), the
+-- radius swinging by `amplitude`. The wave is pinned to the circle (not
+-- to the arc's start), so it doesn't slide as the arc grows.
+function WavyCircular:_arc(center: number, radius: number, from: number, to: number, amplitude: number)
+	local count = math.max(1, math.ceil((to - from) * radius / STEP))
+	local points = table.create((count + 1) * 2)
+	-- A whole number of waves around the circle, so it closes cleanly.
+	local waves = math.max(1, math.round(TAU * radius / self._wavelength))
+	for i = 0, count do
+		local angle = from + (to - from) * i / count
+		local r = radius + amplitude * math.sin(waves * angle - self._phase)
+		table.insert(points, center + r * math.sin(angle))
+		table.insert(points, center - r * math.cos(angle))
+	end
+	return points
+end
+
+function WavyCircular:_draw()
+	local size = self:_size()
+	if size <= 0 then
+		return
+	end
+	local c = self._theme.Colors
+	local half = self._thickness / 2
+	local center = size / 2
+	local radius = center - self._amplitude - half
+	if radius <= 0 then
+		return
+	end
+	local track, active = self._track, self._active
+	track:Begin()
+	active:Begin()
+
+	local from, to, amplitude
+	if self._indeterminate then
+		-- Spins while the arc grows and shrinks (no track, like M3).
+		local spin = self._clock * TAU / 1.6
+		local span = 0.08 + 0.62 * (0.5 - 0.5 * math.cos(self._clock * TAU / 1.4))
+		from, to = spin, spin + span * TAU
+		amplitude = self._amplitude
+	else
+		from, to = 0, self._shown * TAU
+		amplitude = self._amplitude * ramp(self._shown)
+	end
+
+	local cap = half / radius -- a cap's length as an angle
+	local gap = GAP / radius
+	local hasActive = (to - from) * radius >= half
+	if hasActive then
+		active:Polyline(self:_arc(center, radius, from + cap, math.max(to - cap, from + cap), amplitude), c.Primary)
+	end
+	if not self._indeterminate then
+		if hasActive then
+			local a, b = to + gap + cap, from + TAU - gap - cap
+			if b > a then
+				track:Polyline(self:_arc(center, radius, a, b, 0), c.SecondaryContainer)
+			end
+		else
+			track:Polyline(self:_arc(center, radius, 0, TAU, 0), c.SecondaryContainer)
+		end
+	end
+	track:End()
+	active:End()
 end
 
 return ProgressIndicator
@@ -23787,6 +24707,7 @@ MD3.Search = require(script.Components.Search)
 MD3.DatePicker = require(script.Components.DatePicker)
 MD3.TimePicker = require(script.Components.TimePicker)
 MD3.Carousel = require(script.Components.Carousel)
+MD3.ColorPicker = require(script.Components.ColorPicker)
 
 -- Executor layer
 MD3.Env = require(script.Executor.Env)
