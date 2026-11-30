@@ -626,6 +626,105 @@ do -- Color picker
 	dialog:Destroy()
 end
 
+
+do -- M3 Expressive: icon button sizes / widths / shapes
+	local big = MD3.IconButton.new({ Icon = "settings", Size = "Large", Parent = screen })
+	check(big.Instance.Size == UDim2.fromOffset(32 + 2 * 32, 96), "Large icon button: 96 tall, 32 px icon + 32 px padding each side")
+	check(big._icon.ClassName == "TextLabel", "an icon name should become a glyph")
+	check(MD3.IconButton.new({ Icon = "add", Size = "Large", Width = "Wide" }).Instance.Size.X.Offset == 32 + 2 * 48, "Wide icon button")
+	check(MD3.IconButton.new({ Icon = "add", Size = "XSmall", Width = "Narrow" }).Instance.Size == UDim2.fromOffset(20 + 8, 32), "Narrow XSmall icon button")
+	local toggle = MD3.IconButton.new({ Icon = "favorite", Variant = "Filled", Toggleable = true, Parent = screen })
+	local c = MD3.Theme.Default().Colors
+	check(toggle.Instance.BackgroundColor3 == c.SurfaceContainer, "an unselected filled toggle is surface-container")
+	toggle.Instance.InputBegan:Fire(click)
+	check(toggle._corner.CornerRadius.Offset == 8, "pressing morphs the corners")
+	toggle.Instance.InputEnded:Fire(click)
+	toggle.Instance.Activated:Fire()
+	check(toggle:GetSelected() and toggle._corner.CornerRadius.Offset == 12 and toggle._corner.CornerRadius.Scale == 0 and toggle.Instance.BackgroundColor3 == c.Primary,
+		"a selected round toggle turns square and primary")
+	local square = MD3.IconButton.new({ Icon = "edit", Shape = "Square", Toggleable = true, Selected = true })
+	check(square._corner.CornerRadius == MD3.Shape.Full, "a selected square toggle turns round")
+	big:Destroy()
+	toggle:Destroy()
+end
+
+do -- M3 Expressive: FAB and extended FAB sizes
+	local medium = MD3.FAB.new({ Icon = "edit", Size = "Medium", Parent = screen })
+	check(medium.Instance.Size == UDim2.fromOffset(80, 80) and medium._icon.Size == UDim2.fromOffset(28, 28), "Medium FAB is 80 px with a 28 px icon")
+	local large = MD3.FAB.new({ Icon = "edit", Text = "Compose", Extended = true, Size = "Large", Color = "Tertiary", Parent = screen })
+	check(large.Instance.Size.Y.Offset == 96 and large._label.TextSize == MD3.Typography.Scale.HeadlineSmall.size, "Large extended FAB: 96 px, headline-small label")
+	check(large.Instance.BackgroundColor3 == MD3.Theme.Default().Colors.Tertiary, "FAB Color = Tertiary")
+	local classic = MD3.FAB.new({ Icon = "edit", Text = "Go", Extended = true })
+	check(classic.Instance.Size.Y.Offset == 56 and classic._label.TextSize == MD3.Typography.Scale.LabelLarge.size, "an extended FAB without a size stays classic")
+	medium:Destroy()
+	large:Destroy()
+end
+
+do -- M3 Expressive: navigation bar items
+	local destinations = { { Icon = "home", Label = "Home" }, { Icon = "search", Label = "Search", Badge = 2 }, { Icon = "person", Label = "Me" } }
+	local classic = MD3.NavigationBar.new({ Destinations = destinations, Parent = screen })
+	check(classic.Instance.Size.Y.Offset == 80, "the classic navigation bar is 80 px")
+	local vertical = MD3.NavigationBar.new({ Destinations = destinations, Expressive = true, Parent = screen })
+	check(vertical.Instance.Size.Y.Offset == 64 and vertical._items[1].indicator.Size == UDim2.fromOffset(56, 32), "Expressive bar: 64 px, 56 x 32 indicator")
+	check(vertical._items[1].label.TextColor3 == MD3.Theme.Default().Colors.Secondary, "Expressive active label is secondary")
+	check(vertical._items[2].badge ~= nil, "destination badge")
+	local horizontal = MD3.NavigationBar.new({ Destinations = destinations, Layout = "Horizontal", Parent = screen })
+	local item = horizontal._items[1]
+	check(horizontal.Instance.Size.Y.Offset == 64 and item.indicator.Size.Y.Offset == 40 and item.label.Parent.Parent == item.indicator,
+		"horizontal items: icon and label inside a 40 px pill")
+	horizontal._items[3].button.Activated:Fire()
+	check(horizontal:GetSelected() == 3 and horizontal._items[3].indicator.BackgroundTransparency == 0, "horizontal selection")
+	horizontal:SetBadge(1, true)
+	check(horizontal._items[1].badge ~= nil, "NavigationBar:SetBadge")
+	classic:Destroy()
+	vertical:Destroy()
+	horizontal:Destroy()
+end
+
+do -- M3 Expressive: slider sizes
+	local slider = MD3.Slider.new({ Min = 0, Max = 100, Value = 50, Size = "Large", Icon = "volume_up", Parent = screen })
+	check(slider.Instance.Size.Y.Offset == 68 and slider._activeTrack.Size.Y.Offset == 56, "Large slider: 68 px handle, 56 px track")
+	-- At 50%: the handle centered, a 6 px gap and half the handle's width either side.
+	check(slider._handle.Position == UDim2.new(0.5, 0, 0.5, 0), "handle at the middle")
+	check(slider._activeTrack.Size == UDim2.new(0.5, -8, 0, 56) and slider._inactiveTrack.Position == UDim2.new(0.5, 8, 0.5, 0), "tracks stop 6 px short of the handle")
+	check(slider._activeSided.StartCorner.CornerRadius.Offset == 16 and slider._activeSided.EndCorner.CornerRadius.Offset == 2, "active track: 16 px outer corner, 2 px inner")
+	check(slider._icon ~= nil and slider._stop.Visible, "track icon and stop dot")
+	slider._trackHitArea.InputBegan:Fire({ UserInputType = Enum.UserInputType.MouseButton1, Position = Vector3.new(100, 0, 0) })
+	check(slider:GetValue() == 100 and slider._valueLabel.Visible and slider._valueLabel.Text == "100", "dragging shows the value")
+	game:GetService("UserInputService").InputEnded:Fire({ UserInputType = Enum.UserInputType.MouseButton1, Position = Vector3.new(0, 0, 0) })
+	check(not slider._valueLabel.Visible, "the value hides after the drag")
+	for _ = 1, 120 do
+		game:GetService("RunService").Heartbeat:Fire(1 / 60)
+	end
+	check(slider._handle.Position == UDim2.new(1, -2, 0.5, 0) and not slider._inactiveTrack.Visible, "at 100% the handle springs to the end")
+	check(MD3.Slider.new({ Size = "XLarge" }).Instance.Size.Y.Offset == 108, "XLarge slider")
+	slider:Destroy()
+end
+
+do -- M3 Expressive: flexible app bars
+	local scroller = Instance.new("ScrollingFrame")
+	scroller.CanvasPosition = Vector2.new(0, 0)
+	local bar = MD3.TopAppBar.new({ Title = "Inbox", Subtitle = "3 unread", Variant = "MediumFlexible", NavigationIcon = "menu", Actions = { { Icon = "search" } }, Parent = screen })
+	check(bar.Instance.Size.Y.Offset == 136, "medium flexible with a subtitle: 136 px")
+	check(bar._bigTitle.TextSize == MD3.Typography.Scale.HeadlineMedium.size, "medium flexible title is headline-medium")
+	bar:BindScroll(scroller)
+	check(bar._title.TextTransparency == 1 and bar._bigTitle.TextTransparency == 0, "expanded: only the big title shows")
+	scroller.CanvasPosition = Vector2.new(0, 36)
+	check(bar.Instance.Size.Y.Offset == 100, "half the collapse distance: halfway down to 64 px")
+	scroller.CanvasPosition = Vector2.new(0, 500)
+	check(bar.Instance.Size.Y.Offset == 64 and bar._bigTitle.TextTransparency == 1 and bar._title.TextTransparency == 0, "collapsed into the small bar")
+	check(bar.Instance.BackgroundColor3 == MD3.Theme.Default().Colors.SurfaceContainer, "scrolled content tints the bar")
+	scroller.CanvasPosition = Vector2.new(0, 0)
+	check(bar.Instance.BackgroundColor3 == MD3.Theme.Default().Colors.Surface, "back at the top: surface again")
+	bar:Destroy()
+	check(MD3.TopAppBar.new({ Title = "Big", Variant = "LargeFlexible" }).Instance.Size.Y.Offset == 120, "large flexible: 120 px")
+	local centered = MD3.TopAppBar.new({ Title = "Center", Variant = "CenterAligned", NavigationIcon = "arrow_back" })
+	check(centered._title.TextXAlignment == Enum.TextXAlignment.Center, "center-aligned title")
+	local search = MD3.TopAppBar.new({ Variant = "Search", Placeholder = "Search mail", Suggestions = { "a" }, NavigationIcon = "menu", Parent = screen })
+	check(search.Search ~= nil and search.Search._box.PlaceholderText == "Search mail", "search app bar")
+	search:Destroy()
+end
+
 -- Live theming with everything above still alive
 local theme = MD3.Theme.Default()
 theme:Toggle()

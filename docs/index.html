@@ -161,12 +161,19 @@ details.more[open] summary .ms { transform: rotate(180deg); }
 .seg button.on .ms { display: inline-block; }
 
 /* Icon buttons */
-.ibtn { --s: 40px; --i: 24px; width: var(--s); height: var(--s); border: none; border-radius: calc(var(--s) / 2); display: inline-grid; place-items: center; cursor: pointer; background: transparent; color: var(--md-on-surface-variant); transition: border-radius .2s, background-color .2s; }
+.ibtn { --s: 40px; --h: var(--s); --w: var(--s); --i: 24px; --sq: 12px; width: var(--w); height: var(--h); border: none; border-radius: calc(var(--h) / 2); display: inline-grid; place-items: center; cursor: pointer; background: transparent; color: var(--md-on-surface-variant); transition: border-radius .2s, background-color .2s; }
 .ibtn .ms { font-size: var(--i); }
 .ibtn.filled { background: var(--md-primary); color: var(--md-on-primary); }
 .ibtn.tonal { background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
 .ibtn.outlined { box-shadow: inset 0 0 0 1px var(--md-outline); }
 .ibtn.on { color: var(--md-primary); }
+.ibtn.square { border-radius: var(--sq); }
+.ibtn:active { border-radius: 8px; }
+.ibtn.toggle.filled { background: var(--md-surface-container); color: var(--md-on-surface-variant); }
+.ibtn.toggle.filled.on { background: var(--md-primary); color: var(--md-on-primary); }
+.ibtn.toggle.outlined.on { background: var(--md-inverse-surface); color: var(--md-inverse-on-surface); box-shadow: none; }
+.ibtn.toggle.on { border-radius: var(--sq); }
+.ibtn.toggle.square.on { border-radius: calc(var(--h) / 2); }
 .ibtn.on .ms { font-variation-settings: "FILL" 1; }
 
 /* FAB */
@@ -174,7 +181,11 @@ details.more[open] summary .ms { transform: rotate(180deg); }
 .fab.small { width: 40px; height: 40px; border-radius: 12px; }
 .fab.large { width: 96px; height: 96px; border-radius: 28px; }
 .fab.large .ms { font-size: 36px; }
+.fab.medium { width: 80px; height: 80px; border-radius: 20px; }
+.fab.medium .ms { font-size: 28px; }
 .fab.ext { width: auto; padding: 0 20px 0 16px; }
+.fab.ext.medium { height: 80px; padding: 0 26px; gap: 12px; font: 400 22px/28px var(--font); }
+.fab.ext.large { width: auto; height: 96px; padding: 0 28px; gap: 16px; font: 400 24px/32px var(--font); }
 .fab.secondary { background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
 .fab.tertiary { background: var(--md-tertiary-container); color: var(--md-on-tertiary-container); }
 .fabmenu { position: absolute; right: 16px; bottom: 16px; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
@@ -256,11 +267,11 @@ svg.wave { display: block; width: 100%; overflow: visible; }
 .chip .ms { font-size: 18px; }
 .chip.on { background: var(--md-secondary-container); color: var(--md-on-secondary-container); box-shadow: none; }
 input[type=range].slider { width: 280px; accent-color: var(--md-primary); }
-.xslider { --h: 16px; position: relative; width: 100%; max-width: 360px; height: 44px; display: flex; align-items: center; touch-action: none; cursor: pointer; }
+.xslider { --h: 16px; position: relative; width: 100%; max-width: 360px; height: var(--hh, 44px); margin-top: 28px; display: flex; align-items: center; touch-action: none; cursor: pointer; }
 .xslider .act, .xslider .ina { height: var(--h); border-radius: calc(var(--h) / 4 + 4px); }
 .xslider .act { background: var(--md-primary); border-radius: calc(var(--h) / 2) 2px 2px calc(var(--h) / 2); }
 .xslider .ina { flex: 1; background: var(--md-secondary-container); border-radius: 2px calc(var(--h) / 2) calc(var(--h) / 2) 2px; }
-.xslider .handle { width: 4px; height: calc(var(--h) + 28px); border-radius: 2px; background: var(--md-primary); margin: 0 6px; flex: none; }
+.xslider .handle { width: 4px; height: var(--hh, 44px); border-radius: 2px; background: var(--md-primary); margin: 0 6px; flex: none; }
 .tf { position: relative; width: 260px; }
 .tf input { width: 100%; height: 56px; padding: 22px 16px 6px; font: 400 16px/24px var(--font); color: var(--md-on-surface); border: none; outline: none; }
 .tf.filled input { background: var(--md-surface-container-highest); border-radius: 4px 4px 0 0; box-shadow: inset 0 -1px 0 var(--md-on-surface-variant); }
@@ -302,12 +313,32 @@ input[type=range].slider { width: 280px; accent-color: var(--md-primary); }
 .appbar { display: flex; align-items: center; gap: 4px; height: 64px; padding: 0 4px; width: 100%; background: var(--md-surface); }
 .appbar .title { flex: 1; font: 400 22px/28px var(--font); padding: 0 12px; }
 .appbar.center .title { text-align: center; }
+.appbar.flex { position: absolute; left: 0; right: 0; top: 0; height: 136px; display: block; padding: 0; z-index: 2; transition: background-color .2s; overflow: hidden; }
+.appbar.flex.scrolled { background: var(--md-surface-container); }
+.appbar.flex .row { display: flex; align-items: center; gap: 4px; height: 64px; padding: 0 4px; }
+.appbar.flex .small-title { flex: 1; display: flex; flex-direction: column; justify-content: center; font: 400 22px/28px var(--font); padding: 0 8px; opacity: 0; }
+.appbar.flex small { font: 500 12px/16px var(--font); color: var(--md-on-surface-variant); }
+.appbar.flex .small-title b { font-weight: 400; }
+.appbar.flex .big { position: absolute; left: 16px; right: 16px; bottom: 16px; }
+.appbar.flex .big b { display: block; font: 400 28px/36px var(--font); }
+.appbar.flex .big small { font: 500 14px/20px var(--font); }
+.flex-list { position: absolute; inset: 136px 0 0 0; overflow-y: auto; }
+.appbar .pad { margin: 0 12px; color: var(--md-on-surface); }
+.xslider .ic { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--md-on-primary); pointer-events: none; }
+.xslider .stop { width: 4px; height: 4px; border-radius: 2px; background: var(--md-on-secondary-container); position: absolute; right: 4px; top: 50%; margin-top: -2px; pointer-events: none; }
+.xslider .val { position: absolute; bottom: calc(100% + 2px); transform: translateX(-50%); height: 32px; min-width: 48px; padding: 0 12px; border-radius: 16px; background: var(--md-inverse-surface); color: var(--md-inverse-on-surface); font: 500 14px/32px var(--font); text-align: center; opacity: 0; transition: opacity .15s; pointer-events: none; }
+.xslider.drag .val { opacity: 1; }
 .navbar { display: flex; width: 100%; height: 80px; background: var(--md-surface-container); }
 .navbar .it { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font: 500 12px/16px var(--font); color: var(--md-on-surface-variant); cursor: pointer; }
 .navbar .ind { width: 64px; height: 32px; border-radius: 16px; display: grid; place-items: center; transition: background .2s; position: relative; }
 .navbar .it.on { color: var(--md-on-surface); }
 .navbar .it.on .ind { background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
 .navbar .it.on .ms { font-variation-settings: "FILL" 1; }
+.navbar.xp { height: 64px; }
+.navbar.xp .ind { width: 56px; }
+.navbar.xp .it.on { color: var(--md-secondary); }
+.navbar.horiz .ind { width: auto; height: 40px; border-radius: 20px; padding: 0 16px; display: flex; gap: 4px; font: 500 12px/16px var(--font); color: var(--md-on-surface-variant); }
+.navbar.horiz .it.on .ind { color: var(--md-on-secondary-container); }
 .rail { position: absolute; left: 0; top: 0; bottom: 0; width: 96px; padding-top: 16px; background: var(--md-surface); display: flex; flex-direction: column; gap: 4px; border-right: 1px solid var(--md-outline-variant); transition: width .3s cubic-bezier(.2, 0, 0, 1); z-index: 2; }
 .rail .it { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 0; font: 500 12px/16px var(--font); color: var(--md-on-surface-variant); cursor: pointer; }
 .rail .ind { width: 56px; height: 32px; border-radius: 16px; display: grid; place-items: center; position: relative; }
@@ -796,22 +827,37 @@ seg.Changed:Connect(function(selected) end)`,
   },
   {
     id: "iconbutton", name: "IconButton", group: "動作", file: "Components/IconButton.lua",
-    desc: "只有圖示的按鈕：Standard、Filled、Tonal、Outlined，可設為 Toggle。",
-    preview: `<button class="ibtn rp" data-toggle>${icon("favorite")}</button><button class="ibtn filled rp">${icon("settings")}</button><button class="ibtn tonal rp">${icon("edit")}</button><button class="ibtn outlined rp">${icon("share")}</button>`,
-    props: [["Icon", "圖片"], ["Variant", "Standard · Filled · Tonal · Outlined"], ["Toggleable / Selected", "Toggle"]],
+    desc: "只有圖示的按鈕：Standard、Filled、Tonal、Outlined。M3 Expressive 加上五種尺寸、三種寬度、圓形／方形；Toggle 選取後圓形變方形、方形變圓形，按下時圓角也會形變。",
+    preview: `
+      <button class="ibtn rp" data-toggle>${icon("favorite")}</button><button class="ibtn filled rp">${icon("settings")}</button><button class="ibtn tonal rp">${icon("edit")}</button><button class="ibtn outlined rp">${icon("share")}</button>
+      <div class="cap">Size = "XSmall" / "Small" / "Medium" / "Large"（Toggleable：點了會變形）</div>
+      <button class="ibtn filled toggle rp" style="--h:32px;--w:32px;--i:20px;--sq:12px" data-toggle>${icon("favorite")}</button><button class="ibtn filled toggle rp" style="--h:40px;--w:40px;--sq:12px" data-toggle>${icon("favorite")}</button><button class="ibtn filled toggle rp on" style="--h:56px;--w:56px;--sq:16px" data-toggle>${icon("favorite")}</button><button class="ibtn filled toggle rp" style="--h:96px;--w:96px;--i:32px;--sq:28px" data-toggle>${icon("favorite")}</button>
+      <div class="cap">Width = "Narrow" / "Default" / "Wide"（Medium），Shape = "Square"</div>
+      <button class="ibtn tonal rp" style="--h:56px;--w:48px">${icon("edit")}</button><button class="ibtn tonal rp" style="--h:56px;--w:56px">${icon("edit")}</button><button class="ibtn tonal rp" style="--h:56px;--w:72px">${icon("edit")}</button><button class="ibtn outlined toggle square rp" style="--h:56px;--w:56px;--sq:16px" data-toggle>${icon("bookmark")}</button>`,
+    props: [["Icon", "Material 圖標名稱（例如 \"settings\"）或圖片"], ["Variant", "Standard · Filled · Tonal · Outlined"], ["Size", "XSmall · Small（預設）· Medium · Large · XLarge（32 / 40 / 56 / 96 / 136 px）"], ["Width", "Narrow · Default · Wide"], ["Shape", "Round（預設）· Square"], ["Toggleable / Selected", "Toggle；<code>.Toggled</code> 收到新狀態"]],
     code: `
-local btn = MD3.IconButton.new({ Icon = "rbxassetid://...", Variant = "Filled", Parent = gui })
-btn.Activated:Connect(function() end)`,
+local btn = MD3.IconButton.new({ Icon = "settings", Variant = "Filled", Parent = gui })
+btn.Activated:Connect(function() end)
+
+local fav = MD3.IconButton.new({
+    Icon = "favorite", Size = "Medium", Width = "Wide", Variant = "Tonal",
+    Toggleable = true, Parent = gui,
+})
+fav.Toggled:Connect(function(on) end)`,
   },
   {
     id: "fab", name: "FAB", group: "動作", file: "Components/FAB.lua",
-    desc: "浮動動作按鈕：Small、Standard、Large，可延伸成帶文字的 Extended FAB。",
-    preview: `<button class="fab small rp">${icon("edit")}</button><button class="fab rp">${icon("edit")}</button><button class="fab large rp">${icon("edit")}</button><button class="fab ext rp">${icon("edit")}撰寫</button><button class="fab ext secondary rp">${icon("navigation")}導航</button>`,
-    props: [["Icon / Text", "Text 搭配 Extended"], ["Size", "Small · Standard · Large"], ["Extended", "帶文字"], ["Color", "PrimaryContainer · Surface · Secondary · Tertiary"]],
+    desc: "浮動動作按鈕：Standard（56）、Medium（80）、Large（96）。Extended FAB 帶文字，M3 Expressive 有 Small／Medium／Large 三種尺寸。",
+    preview: `<button class="fab rp">${icon("edit")}</button><button class="fab medium rp">${icon("edit")}</button><button class="fab large rp">${icon("edit")}</button>
+      <div class="cap">Extended = true, Size = "Small" / "Medium" / "Large"</div>
+      <button class="fab ext rp">${icon("edit")}撰寫</button><button class="fab ext medium secondary rp">${icon("edit")}撰寫</button><button class="fab ext large tertiary rp">${icon("edit")}撰寫</button>`,
+    props: [["Icon / Text", "Material 圖標名稱或圖片；Text 搭配 Extended"], ["Size", "Small · Standard · Medium · Large；Extended 時 Small · Medium · Large（不給則為經典 56 px）"], ["Extended", "帶文字"], ["Color", "PrimaryContainer · SecondaryContainer · TertiaryContainer · Primary · Secondary · Tertiary · Surface"]],
     code: `
-local fab = MD3.FAB.new({ Icon = "rbxassetid://...", Size = "Standard", Parent = gui })
+local fab = MD3.FAB.new({ Icon = "edit", Size = "Medium", Parent = gui })
 fab.Instance.AnchorPoint = Vector2.new(1, 1)
-fab.Instance.Position = UDim2.new(1, -16, 1, -16)`,
+fab.Instance.Position = UDim2.new(1, -16, 1, -16)
+
+MD3.FAB.new({ Icon = "edit", Text = "撰寫", Extended = true, Size = "Large", Color = "TertiaryContainer", Parent = gui })`,
   },
   {
     id: "fabmenu", name: "FABMenu", group: "動作", file: "Components/FABMenu.lua", isNew: true,
@@ -975,11 +1021,23 @@ local bar = MD3.Toolbar.new({
   },
   {
     id: "appbar", name: "TopAppBar", group: "導覽", file: "Components/TopAppBar.lua",
-    desc: "頁面頂部的標題列，帶導覽鈕與動作。",
-    preview: `<div class="appbar"><button class="icon-btn rp">${icon("arrow_back")}</button><span class="title">標題</span><button class="icon-btn rp">${icon("search")}</button><button class="icon-btn rp">${icon("more_vert")}</button></div>`,
-    props: [["Title", "標題"], ["NavigationIcon", "左側圖示（圖片）"], ["Actions", "<code>{ { Icon, OnActivated } }</code>"]],
+    desc: "頁面頂部的標題列。M3 Expressive 的可伸縮版本（MediumFlexible／LargeFlexible）有大標題與副標題，捲動時收合成 64 px；另有置中與搜尋版本。捲動下面的清單試試看。",
+    preview: `<div class="stage" id="flexStage" style="height:300px"><div class="appbar flex" id="flexBar"><div class="row"><button class="icon-btn rp">${icon("menu")}</button><span class="title small-title"><b>收件匣</b><small>3 封未讀</small></span><button class="icon-btn rp">${icon("search")}</button><button class="icon-btn rp">${icon("more_vert")}</button></div><div class="big"><b>收件匣</b><small>3 封未讀</small></div></div><div class="flex-list" id="flexList"></div></div>
+      <div class="cap">Variant = "CenterAligned" / "Search"</div>
+      <div class="appbar center"><button class="icon-btn rp">${icon("arrow_back")}</button><span class="title">置中標題</span><button class="icon-btn rp">${icon("account_circle")}</button></div>
+      <div class="appbar"><button class="icon-btn rp">${icon("menu")}</button><div class="search" style="flex:1"><div class="bar" style="background:var(--md-surface-container)">${icon("search", "pad")}<input placeholder="搜尋郵件" aria-label="搜尋"></div></div><button class="icon-btn rp">${icon("account_circle")}</button></div>`,
+    setup: el => setupFlexBar(el),
+    props: [["Title / Subtitle", "標題與副標題"], ["Variant", "Small · CenterAligned · MediumFlexible（112 / 136 px）· LargeFlexible（120 / 152 px）· Search"], ["NavigationIcon / OnNavigate", "左側圖示（Material 名稱或圖片）"], ["Actions", "<code>{ { Icon, OnActivated } }</code>"], [":BindScroll(scrollingFrame)", "跟著捲動收合、捲動後底色變 SurfaceContainer"], ["Placeholder / Suggestions", "Search 版本（<code>bar.Search</code> 是內嵌的 Search）"]],
     code: `
-MD3.TopAppBar.new({ Title = "標題", NavigationIcon = "rbxassetid://...", Actions = { { Icon = "rbxassetid://..." } }, Parent = gui })`,
+local bar = MD3.TopAppBar.new({
+    Title = "收件匣",
+    Subtitle = "3 封未讀",
+    Variant = "MediumFlexible",
+    NavigationIcon = "menu",
+    Actions = { { Icon = "search", OnActivated = function() end } },
+    Parent = gui,
+})
+bar:BindScroll(myScrollingFrame)   -- 捲動時收合成 64 px`,
   },
   {
     id: "tabs", name: "Tabs", group: "導覽", file: "Components/Tabs.lua", isNew: true,
@@ -997,13 +1055,16 @@ tabs.Changed:Connect(function(index) end)`,
   },
   {
     id: "navbar", name: "NavigationBar", group: "導覽", file: "Components/NavigationBar.lua",
-    desc: "手機底部的 3–5 個目的地。",
-    preview: `<div class="navbar" id="navbar"><div class="it on rp"><span class="ind">${icon("home")}</span>首頁</div><div class="it rp"><span class="ind">${icon("search")}<span class="badge dot" style="top:2px;right:16px"></span></span>搜尋</div><div class="it rp"><span class="ind">${icon("person")}</span>個人</div></div>`,
-    setup: el => selectOne($("#navbar", el), ".it"),
-    props: [["Destinations", "<code>{ { Icon, Label } }</code>"], ["Selected", "初始選取"]],
+    desc: "手機底部的 3–5 個目的地。經典版 80 px；M3 Expressive 版 64 px，較寬的畫面可以用水平項目（圖示和文字並排在 40 px 的膠囊裡）。",
+    preview: `<div class="cap">經典（80 px）</div><div class="navbar" data-nav><div class="it on rp"><span class="ind">${icon("home")}</span>首頁</div><div class="it rp"><span class="ind">${icon("search")}<span class="badge dot" style="top:2px;right:16px"></span></span>搜尋</div><div class="it rp"><span class="ind">${icon("person")}</span>個人</div></div>
+      <div class="cap">Expressive = true（64 px）</div><div class="navbar xp" data-nav><div class="it on rp"><span class="ind">${icon("home")}</span>首頁</div><div class="it rp"><span class="ind">${icon("search")}</span>搜尋</div><div class="it rp"><span class="ind">${icon("person")}</span>個人</div></div>
+      <div class="cap">Layout = "Horizontal"</div><div class="navbar xp horiz" data-nav><div class="it on rp"><span class="ind">${icon("home")}<span>首頁</span></span></div><div class="it rp"><span class="ind">${icon("search")}<span>搜尋</span></span></div><div class="it rp"><span class="ind">${icon("person")}<span>個人</span></span></div></div>`,
+    setup: el => el.querySelectorAll("[data-nav]").forEach(bar => selectOne(bar, ".it")),
+    props: [["Destinations", "<code>{ { Icon, Label, Badge } }</code>（Icon 可用 Material 名稱）"], ["Selected", "初始選取"], ["Expressive", "64 px 的 Expressive 版"], ["Layout", "\"Horizontal\"：水平項目"], [":SetBadge(index, value)", "數字、true（小圓點）或 nil"]],
     code: `
 local nav = MD3.NavigationBar.new({
-    Destinations = { { Icon = "rbxassetid://...", Label = "首頁" }, { Icon = "rbxassetid://...", Label = "搜尋" } },
+    Destinations = { { Icon = "home", Label = "首頁" }, { Icon = "search", Label = "搜尋", Badge = 3 } },
+    Layout = "Horizontal",
     Parent = gui,
 })
 nav.Changed:Connect(function(index) end)`,
@@ -1082,11 +1143,12 @@ MD3.Chip.new({ Text = "Filter", Variant = "Filter", Parent = gui })`,
   },
   {
     id: "slider", name: "Slider", group: "選擇", file: "Components/Slider.lua",
-    desc: "在範圍內選一個值。",
-    preview: `<input type="range" class="slider" min="0" max="100" value="60" aria-label="音量">`,
-    props: [["Min / Max / Step", "範圍與間隔"], ["Value", "初始值"]],
+    desc: "在範圍內選一個值。M3 Expressive：4 px 的把手條把軌道切開（兩側各 6 px 間隙），軌道外側大圓角、內側 2 px，尾端有停止點；五種尺寸，Medium 以上可以在軌道裡放圖示。可以拖拖看。",
+    preview: `<div class="xslider" style="--h:16px" data-v="35"></div><div class="xslider" style="--h:24px" data-v="50"></div><div class="xslider" style="--h:40px" data-v="65" data-icon="volume_up"></div><div class="xslider" style="--h:56px;--hh:68px" data-v="80" data-icon="volume_up"></div>`,
+    setup: el => el.querySelectorAll(".xslider").forEach(setupSlider),
+    props: [["Min / Max / Step", "範圍與間隔"], ["Value", "初始值"], ["Size", "XSmall（預設）· Small · Medium · Large · XLarge（軌道 16 / 24 / 40 / 56 / 96 px）"], ["Icon", "軌道內的圖示（Medium 以上）"], ["ValueIndicator / Format", "拖曳時的數值標籤；<code>Format = function(v) return v .. \"%\" end</code>"]],
     code: `
-local slider = MD3.Slider.new({ Min = 0, Max = 100, Step = 1, Value = 60, Parent = gui })
+local slider = MD3.Slider.new({ Min = 0, Max = 100, Step = 1, Value = 60, Size = "Medium", Icon = "volume_up", Parent = gui })
 slider.Changed:Connect(function(value) end)`,
   },
   {
@@ -1190,6 +1252,46 @@ function setupTabs(tabs, primary) {
   new ResizeObserver(place).observe(tabs);
   document.fonts && document.fonts.ready.then(place);
   place();
+}
+
+/* ---- Expressive slider (as in Slider.lua: handle bar, 6 px gaps, stop dot, value label) ---- */
+function setupSlider(root) {
+  let v = +root.dataset.v / 100;
+  root.innerHTML = `<div class="act"></div><div class="handle"></div><div class="ina"></div><span class="stop"></span><span class="val"></span>` + (root.dataset.icon ? `<span class="ms ic">${root.dataset.icon}</span>` : "");
+  const act = $(".act", root), ina = $(".ina", root), handle = $(".handle", root), val = $(".val", root), stop = $(".stop", root);
+  function render() {
+    const w = root.clientWidth, half = 2, gap = 6;
+    const center = v * (w - 4) + half;
+    act.style.width = Math.max(0, center - half - gap) + "px";
+    act.style.display = v > 0.001 ? "" : "none";
+    ina.style.display = v < 0.999 ? "" : "none";
+    stop.style.display = v < 0.999 ? "" : "none";
+    handle.style.margin = `0 ${v > 0.001 ? gap : 0}px 0 ${v < 0.999 ? 0 : gap}px`;
+    val.style.left = center + "px"; val.textContent = Math.round(v * 100);
+  }
+  const set = e => { const r = root.getBoundingClientRect(); v = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); render(); };
+  root.addEventListener("pointerdown", e => { root.setPointerCapture(e.pointerId); root.classList.add("drag"); set(e); });
+  root.addEventListener("pointermove", e => root.classList.contains("drag") && set(e));
+  root.addEventListener("pointerup", () => root.classList.remove("drag"));
+  new ResizeObserver(render).observe(root);
+  render();
+}
+
+/* ---- Flexible app bar (as in TopAppBar:BindScroll) ---- */
+function setupFlexBar(el) {
+  const bar = $("#flexBar", el), list = $("#flexList", el);
+  list.innerHTML = Array.from({ length: 12 }, (_, i) => `<div class="li two rp"><span class="avatar">${String.fromCharCode(65 + i)}</span><div class="t"><b>郵件 ${i + 1}</b><span>往下捲，標題列會收合成 64 px</span></div></div>`).join("");
+  const EXPANDED = 136, BAR = 64;
+  const update = () => {
+    const y = list.scrollTop, t = Math.min(1, Math.max(0, y / (EXPANDED - BAR)));
+    const h = EXPANDED - (EXPANDED - BAR) * t;
+    bar.style.height = h + "px"; list.style.top = h + "px";
+    $(".big", bar).style.opacity = 1 - Math.min(1, t * 1.6);
+    $(".small-title", bar).style.opacity = Math.min(1, Math.max(0, (t - 0.6) / 0.4));
+    bar.classList.toggle("scrolled", y > 0);
+  };
+  list.addEventListener("scroll", update, { passive: true });
+  update();
 }
 
 /* ---- Search ---- */

@@ -356,6 +356,30 @@ section(1, "SegmentedButton：單選 / 多選", function(body)
 	multi.Instance.Size = UDim2.new(0, 360, 0, 40)
 end)
 
+section(1, "IconButton：Expressive 尺寸、寬度、形狀", function(body)
+	local r = row(body)
+	for i, size in { "XSmall", "Small", "Medium", "Large" } do
+		MD3.IconButton.new({ Icon = "favorite", Size = size, Variant = "Filled", Toggleable = true, LayoutOrder = i, Parent = r })
+	end
+	local widths = row(body)
+	for i, width in { "Narrow", "Default", "Wide" } do
+		MD3.IconButton.new({ Icon = "edit", Size = "Medium", Width = width, Variant = "Tonal", LayoutOrder = i, Parent = widths })
+	end
+	MD3.IconButton.new({ Icon = "bookmark", Size = "Medium", Shape = "Square", Variant = "Outlined", Toggleable = true, LayoutOrder = 4, Parent = widths })
+	label("點了會切換：圓形選取後變方形，方形選取後變圓形。", "BodySmall", body, { Color = "OnSurfaceVariant" })
+end)
+
+section(1, "FAB 與 Extended FAB 尺寸", function(body)
+	local r = row(body, 16)
+	for i, size in { "Standard", "Medium", "Large" } do
+		MD3.FAB.new({ Icon = "edit", Size = size, LayoutOrder = i, Parent = r })
+	end
+	local ext = row(body, 16)
+	for i, spec in { { "Small", "PrimaryContainer" }, { "Medium", "SecondaryContainer" }, { "Large", "TertiaryContainer" } } do
+		MD3.FAB.new({ Icon = "edit", Text = "撰寫", Extended = true, Size = spec[1], Color = spec[2], LayoutOrder = i, Parent = ext })
+	end
+end)
+
 section(1, "FABMenu（畫面右下角）", function(body)
 	local fabMenu = MD3.FABMenu.new({
 		Icon = "add",
@@ -458,6 +482,57 @@ section(3, "Tabs：Primary（有圖示與徽章）", function(body)
 	primary.Changed:Connect(function(index)
 		toast("分頁 " .. index)
 	end)
+end)
+
+section(3, "可伸縮 App bar（捲動下面的清單）", function(body)
+	local box = stage(body, 300)
+	local bar = MD3.TopAppBar.new({
+		Title = "收件匣",
+		Subtitle = "3 封未讀",
+		Variant = "MediumFlexible",
+		NavigationIcon = "menu",
+		Actions = { { Icon = "search" }, { Icon = "more_vert" } },
+		Parent = box,
+	})
+	bar.Instance.ZIndex = 5
+	local scroller = Instance.new("ScrollingFrame")
+	scroller.BackgroundTransparency = 1
+	scroller.BorderSizePixel = 0
+	scroller.Position = UDim2.fromOffset(0, 136)
+	scroller.Size = UDim2.new(1, 0, 1, -136)
+	scroller.CanvasSize = UDim2.new(0, 0, 0, 0)
+	scroller.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	scroller.ScrollBarThickness = 4
+	scroller.Parent = box
+	local list = MD3.List.new({ Background = false, Parent = scroller })
+	for i = 1, 12 do
+		list:AddItem({ Headline = "郵件 " .. i, Supporting = "往下捲，標題列會收合成 64 px", Leading = { Avatar = string.char(64 + i) } })
+	end
+	-- The list starts under the expanded bar and moves up as it collapses.
+	bar:BindScroll(scroller)
+	bar.Instance:GetPropertyChangedSignal("Size"):Connect(function()
+		local height = bar.Instance.Size.Y.Offset
+		scroller.Position = UDim2.fromOffset(0, height)
+		scroller.Size = UDim2.new(1, 0, 1, -height)
+	end)
+	MD3.TopAppBar.new({ Variant = "Search", Placeholder = "搜尋郵件", Suggestions = { "帳單", "旅行", "工作" }, NavigationIcon = "menu", Parent = body })
+	MD3.TopAppBar.new({ Title = "置中標題", Variant = "CenterAligned", NavigationIcon = "arrow_back", Actions = { { Icon = "account_circle" } }, Parent = body })
+end)
+
+section(3, "NavigationBar：經典 / Expressive / 水平項目", function(body)
+	local destinations = {
+		{ Icon = "home", Label = "首頁" },
+		{ Icon = "search", Label = "搜尋", Badge = 3 },
+		{ Icon = "notifications", Label = "通知", Badge = true },
+		{ Icon = "person", Label = "個人" },
+	}
+	for _, spec in { { "經典（80 px）", {} }, { "Expressive（64 px）", { Expressive = true } }, { "水平項目", { Layout = "Horizontal" } } } do
+		label(spec[1], "LabelLarge", body, { Color = "OnSurfaceVariant" })
+		local props = table.clone(spec[2])
+		props.Destinations = destinations
+		props.Parent = body
+		MD3.NavigationBar.new(props)
+	end
 end)
 
 section(3, "List（單選；右側可放任何元件）", function(body)
@@ -644,6 +719,22 @@ section(4, "平的進度條（原本的樣式）", function(body)
 	local r = row(body, 24)
 	MD3.ProgressIndicator.Circular({ Value = 0.7, LayoutOrder = 1, Parent = r })
 	MD3.ProgressIndicator.Circular({ Indeterminate = true, LayoutOrder = 2, Parent = r })
+end)
+
+section(4, "Slider：Expressive 五種尺寸", function(body)
+	for i, size in { "XSmall", "Small", "Medium", "Large" } do
+		local slider = MD3.Slider.new({
+			Min = 0,
+			Max = 100,
+			Step = 1,
+			Value = 20 + i * 15,
+			Size = size,
+			Icon = if size == "Medium" or size == "Large" then "volume_up" else nil,
+			Parent = body,
+		})
+		slider.Instance.Size = UDim2.new(0, 360, 0, slider.Instance.Size.Y.Offset)
+	end
+	label("拖曳時把手上方會顯示數值；Medium 以上可以在軌道裡放圖示。", "BodySmall", body, { Color = "OnSurfaceVariant" })
 end)
 
 section(4, "LoadingIndicator", function(body)

@@ -324,6 +324,7 @@ function Instance.new(className)
 			AbsolutePosition = Vector2.new(0, 0),
 			AbsoluteSize = Vector2.new(100, 40),
 			AutomaticSize = Enum.AutomaticSize.None,
+			CanvasPosition = Vector2.new(0, 0),
 			Text = "",
 		},
 		_children = {},
