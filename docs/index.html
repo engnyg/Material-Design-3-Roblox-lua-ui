@@ -895,10 +895,12 @@ badge:SetValue(nil)    -- 小圓點`,
       <button class="btn tonal sz xs rp" id="waveRand">隨機進度</button>
       <div class="cap">原本的樣式</div><div class="lin"><i style="width:45%"></i></div><div class="lin ind"><i></i></div>`,
     setup: el => setupWaves(el),
-    props: [["Value / Indeterminate", "0–1，或不確定進度"], ["Wavy", "波浪版"], ["Thickness", "4（預設）或 8"], ["Amplitude / Wavelength / Speed", "波的振幅、波長、每秒幾個波長"]],
+    props: [["Value / Indeterminate", "0–1，或不確定進度"], ["Wavy", "波浪版"], ["Thickness", "4（預設）或 8"], ["Amplitude / Wavelength / Speed", "波的振幅、波長、每秒幾個波長"], ["Color / TrackColor", "Color3 或主題角色名（預設 Primary / SecondaryContainer）；:SetColors()"], ["Transparency", "整條一起淡出（接縫不會變深）；:SetTransparency()"], ["Waving", "false：攤平成直線、停止流動（例如暫停）；:SetWaving() 會平滑切換"], ["ZIndex", "線條畫在這個 ZIndex 之上"]],
     code: `
 local bar = MD3.ProgressIndicator.Linear({ Wavy = true, Value = 0.4, Parent = gui })
 bar:SetValue(0.8)
+bar:SetColors(Color3.fromRGB(80, 200, 120), "SecondaryContainer")
+bar:SetWaving(false)   -- 例如音樂暫停：攤平並停住
 MD3.ProgressIndicator.Circular({ Wavy = true, Indeterminate = true, Parent = gui })
 MD3.ProgressIndicator.Linear({ Value = 0.5, Parent = gui })   -- 原本的平面樣式`,
   },

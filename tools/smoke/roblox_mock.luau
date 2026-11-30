@@ -282,6 +282,17 @@ InstanceMeta.methods = {
 		self.Parent = nil
 	end,
 	GetChildren = function(self) return table.clone(rawget(self, "_childList")) end,
+	GetDescendants = function(self)
+		local out = {}
+		local function walk(node)
+			for _, child in rawget(node, "_childList") do
+				table.insert(out, child)
+				walk(child)
+			end
+		end
+		walk(self)
+		return out
+	end,
 	FindFirstChild = function(self, name) return rawget(self, "_children")[name] end,
 	WaitForChild = function(self, name) return rawget(self, "_children")[name] end,
 	SetAttribute = function(self, k, v) rawget(self, "_attrs")[k] = v end,

@@ -6561,7 +6561,13 @@ loaders[newNode("ProgressIndicator", N_Components)] = function(script, require)
 	M3 Expressive wavy indicators: add Wavy = true to either. The active
 	part becomes a travelling wave, with a 4 px gap before the track and a
 	stop dot at its end (determinate). Optional: Thickness (4, or 8 for the
-	thick style), Amplitude, Wavelength, Speed (wavelengths per second).
+	thick style), Amplitude, Wavelength, Speed (wavelengths per second),
+	ZIndex, and:
+		Color / TrackColor   a Color3 or a theme role name (default Primary /
+		                     SecondaryContainer); :SetColors(color, trackColor)
+		Transparency         fades the whole indicator; :SetTransparency(t)
+		Waving = false       a flat line that doesn't move (e.g. media paused);
+		                     :SetWaving(waving) eases between the two
 
 	MD3.ProgressIndicator.Linear({ Wavy = true, Value = 0.6, Parent = frame })
 	MD3.ProgressIndicator.Circular({ Wavy = true, Indeterminate = true, Parent = frame })
@@ -6814,7 +6820,15 @@ local Strokes = {}
 Strokes.__index = Strokes
 
 function Strokes.new(parent: GuiObject, thickness: number, zIndex: number)
-	return setmetatable({ _parent = parent, _thickness = thickness, _zIndex = zIndex, _pool = {}, _used = 0 }, Strokes)
+	return setmetatable({ _parent = parent, _thickness = thickness, _zIndex = zIndex, _pool = {}, _used = 0, _transparency = 0 }, Strokes)
+end
+
+-- Moves every stroke (and the ones made later) under `parent`.
+function Strokes:SetParent(parent: GuiObject)
+	self._parent = parent
+	for _, segment in self._pool do
+		segment.Parent = parent
+	end
 end
 
 function Strokes:Begin()
@@ -6842,6 +6856,7 @@ function Strokes:Segment(x1: number, y1: number, x2: number, y2: number, color: 
 	segment.Size = UDim2.fromOffset(math.sqrt(dx * dx + dy * dy) + thickness, thickness)
 	segment.Rotation = math.deg(math.atan2(dy, dx))
 	segment.BackgroundColor3 = color
+	segment.BackgroundTransparency = self._transparency
 	segment.Visible = true
 end
 
@@ -6888,12 +6903,49 @@ function Wavy._init(self, props, defaults)
 	self._indeterminate = props.Indeterminate == true
 	self._phase = 0
 	self._clock = 0
+	self._color = props.Color
+	self._trackColor = props.TrackColor
+	self._transparency = 0
+	self._waving = props.Waving ~= false
+	self._wave = if self._waving then 1 else 0 -- eased toward 1 (waving) / 0 (flat)
+end
+
+-- A Color3, a theme role name, or nil for `default` (a role).
+function Wavy:_resolve(value, default: string): Color3
+	local colors = self._theme.Colors
+	if typeof(value) == "Color3" then
+		return value
+	elseif type(value) == "string" and colors[value] then
+		return colors[value]
+	end
+	return colors[default]
+end
+
+-- The wave's height now: flattened near 0% / 100% (determinate) and while
+-- it isn't waving.
+function Wavy:_swing(): number
+	local amplitude = self._amplitude * self._wave
+	if not self._indeterminate then
+		amplitude *= ramp(self._shown)
+	end
+	return amplitude
+end
+
+-- Nothing on screen would change from one frame to the next.
+function Wavy:_settled(): boolean
+	return not self._indeterminate and math.abs(self._value - self._shown) < 1e-4 and self:_swing() < 0.01
 end
 
 function Wavy._start(self, root: GuiObject, props)
 	self.Instance = root
+	if props.ZIndex then
+		root.ZIndex = props.ZIndex
+	end
 	self._track = Strokes.new(root, self._thickness, root.ZIndex + 1)
 	self._active = Strokes.new(root, self._thickness, root.ZIndex + 2)
+	if props.Transparency then
+		self:SetTransparency(props.Transparency)
+	end
 	self:_draw()
 	self._maid:GiveTask(root:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
 		self:_draw()
@@ -6904,9 +6956,26 @@ function Wavy._start(self, root: GuiObject, props)
 	self._maid:GiveTask(RunService.Heartbeat:Connect(function(dt)
 		if root.Parent and root.Visible then
 			self._clock += dt
-			-- The wave travels forward; a new value is eased toward.
-			self._phase = (self._phase + dt * TAU * self._speed) % TAU
+			-- The wave travels forward (slowing as it flattens); a new value
+			-- is eased toward.
+			self._wave += ((if self._waving then 1 else 0) - self._wave) * (1 - math.exp(-dt / 0.18))
+			self._phase = (self._phase + dt * TAU * self._speed * self._wave) % TAU
 			self._shown += (self._value - self._shown) * math.min(1, dt * 10)
+			-- A still indicator (flat and at its value) is drawn once, not
+			-- every frame.
+			if self:_settled() then
+				-- Land exactly on the value / a straight line.
+				self._shown = self._value
+				if not self._waving then
+					self._wave = 0
+				end
+				if self._stillDrawn then
+					return
+				end
+				self._stillDrawn = true
+			else
+				self._stillDrawn = false
+			end
 			self:_draw()
 		end
 	end))
@@ -6924,11 +6993,16 @@ end
 
 -- Determinate from now on (a value tweens unless `instant`).
 function Wavy:SetValue(value: number, instant: boolean?)
-	self._indeterminate = false
-	self._value = math.clamp(value, 0, 1)
-	if instant then
-		self._shown = self._value
+	value = math.clamp(value, 0, 1)
+	if value == self._value and not self._indeterminate and (not instant or self._shown == value) then
+		return
 	end
+	self._indeterminate = false
+	self._value = value
+	if instant then
+		self._shown = value
+	end
+	self._stillDrawn = false
 	self:_draw()
 end
 
@@ -6939,7 +7013,60 @@ end
 function Wavy:SetIndeterminate(indeterminate: boolean)
 	self._indeterminate = indeterminate
 	self._clock = 0
+	self._stillDrawn = false
 	self:_draw()
+end
+
+-- Color3s or theme role names; nil = the default role.
+function Wavy:SetColors(color, trackColor)
+	self._color, self._trackColor = color, trackColor
+	self:_draw()
+end
+
+-- Fades the whole indicator (0 = solid, 1 = invisible). The strokes overlap
+-- at every joint, so fading each one would darken the joints into a row of
+-- beads: while faded they're drawn into a CanvasGroup that fades as one,
+-- and back on the indicator itself at 0 (a CanvasGroup renders through a
+-- texture, which can look softer). Without CanvasGroup each stroke fades.
+function Wavy:SetTransparency(transparency: number)
+	transparency = math.clamp(transparency, 0, 1)
+	self._transparency = transparency
+	if transparency > 0 and self._layer == nil then
+		local ok, layer = pcall(Instance.new, "CanvasGroup")
+		if ok then
+			layer.Name = "Fade"
+			layer.BackgroundTransparency = 1
+			layer.BorderSizePixel = 0
+			layer.Size = UDim2.fromScale(1, 1)
+			layer.ZIndex = self.Instance.ZIndex
+			layer.Parent = self.Instance
+		end
+		self._layer = if ok then layer else false
+	end
+	local layer = self._layer
+	if layer then
+		local host = if transparency > 0 then layer else self.Instance
+		if self._track._parent ~= host then
+			self._track:SetParent(host)
+			self._active:SetParent(host)
+		end
+		layer.GroupTransparency = transparency
+	else
+		self._track._transparency = transparency
+		self._active._transparency = transparency
+		self:_draw()
+	end
+end
+
+function Wavy:GetTransparency(): number
+	return self._transparency
+end
+
+-- false: the wave flattens into a straight line and stops travelling
+-- (eased), e.g. while media is paused; true: it waves again.
+function Wavy:SetWaving(waving: boolean)
+	self._waving = waving
+	self._stillDrawn = false
 end
 
 function Wavy:SetTheme(theme)
@@ -6981,7 +7108,6 @@ function WavyLinear:_draw()
 	if width <= 0 then
 		return
 	end
-	local c = self._theme.Colors
 	local half = self._thickness / 2
 	local mid = height / 2
 	local track, active = self._track, self._active
@@ -6994,23 +7120,23 @@ function WavyLinear:_draw()
 		local u = (self._clock % LINEAR_CYCLE) / LINEAR_CYCLE
 		to = smooth(math.clamp(u * 1.5, 0, 1)) * width
 		from = smooth(math.clamp(u * 1.5 - 0.5, 0, 1)) * width
-		amplitude = self._amplitude
 	else
 		from, to = 0, self._shown * width
-		amplitude = self._amplitude * ramp(self._shown)
 	end
+	amplitude = self:_swing()
+	local color, trackColor = self:_resolve(self._color, "Primary"), self:_resolve(self._trackColor, "SecondaryContainer")
 
 	local hasActive = to - from >= half
 	-- Track before (indeterminate) and after the active part, GAP away.
 	local trackStart = if hasActive then to + GAP + half else half
 	if hasActive and from > 0 and from - GAP - half >= half then
-		track:Segment(half, mid, from - GAP - half, mid, c.SecondaryContainer)
+		track:Segment(half, mid, from - GAP - half, mid, trackColor)
 	end
 	if width - half >= trackStart then
-		track:Segment(trackStart, mid, width - half, mid, c.SecondaryContainer)
+		track:Segment(trackStart, mid, width - half, mid, trackColor)
 		-- The stop dot marks where 100% is.
 		if not self._indeterminate then
-			active:Segment(width - half, mid, width - half, mid, c.Primary)
+			active:Segment(width - half, mid, width - half, mid, color)
 		end
 	end
 
@@ -7024,7 +7150,7 @@ function WavyLinear:_draw()
 			table.insert(points, x)
 			table.insert(points, mid + amplitude * math.sin(k * x - self._phase))
 		end
-		active:Polyline(points, c.Primary)
+		active:Polyline(points, color)
 	end
 	track:End()
 	active:End()
@@ -7075,7 +7201,6 @@ function WavyCircular:_draw()
 	if size <= 0 then
 		return
 	end
-	local c = self._theme.Colors
 	local half = self._thickness / 2
 	local center = size / 2
 	local radius = center - self._amplitude - half
@@ -7092,26 +7217,26 @@ function WavyCircular:_draw()
 		local spin = self._clock * TAU / 1.6
 		local span = 0.08 + 0.62 * (0.5 - 0.5 * math.cos(self._clock * TAU / 1.4))
 		from, to = spin, spin + span * TAU
-		amplitude = self._amplitude
 	else
 		from, to = 0, self._shown * TAU
-		amplitude = self._amplitude * ramp(self._shown)
 	end
+	amplitude = self:_swing()
+	local color, trackColor = self:_resolve(self._color, "Primary"), self:_resolve(self._trackColor, "SecondaryContainer")
 
 	local cap = half / radius -- a cap's length as an angle
 	local gap = GAP / radius
 	local hasActive = (to - from) * radius >= half
 	if hasActive then
-		active:Polyline(self:_arc(center, radius, from + cap, math.max(to - cap, from + cap), amplitude), c.Primary)
+		active:Polyline(self:_arc(center, radius, from + cap, math.max(to - cap, from + cap), amplitude), color)
 	end
 	if not self._indeterminate then
 		if hasActive then
 			local a, b = to + gap + cap, from + TAU - gap - cap
 			if b > a then
-				track:Polyline(self:_arc(center, radius, a, b, 0), c.SecondaryContainer)
+				track:Polyline(self:_arc(center, radius, a, b, 0), trackColor)
 			end
 		else
-			track:Polyline(self:_arc(center, radius, 0, TAU, 0), c.SecondaryContainer)
+			track:Polyline(self:_arc(center, radius, 0, TAU, 0), trackColor)
 		end
 	end
 	track:End()
